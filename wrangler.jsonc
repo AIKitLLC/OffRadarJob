@@ -59,7 +59,9 @@
     ]
   },
   "vars": {
-    "TELEGRAM_BOT_USERNAME": "OffRadarJobBot"
+    "TELEGRAM_BOT_USERNAME": "OffRadarJobBot",
+    "TELEGRAM_ADMIN_USERNAMES": "tuannx87",
+    "ADMIN_TOKEN": "REDACTED"
   },
   "triggers": {
     "crons": [
