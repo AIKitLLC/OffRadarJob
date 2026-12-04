@@ -127,3 +127,7 @@ Every agent working on this repository must apply the following lessons distille
    - Only record failed admin auth attempts when a request actually presents an invalid credential; never let unauthenticated anonymous traffic trigger admin lockouts.
    - Render admin UI entry points server-side only for authenticated admin sessions with `Cache-Control: private, no-store` and `Vary: Cookie` (no logged-out `/api/admin/session` probes).
 
+
+## Red-team doctrine
+
+Pull-request review follows the red-team doctrine vendored at `third_party/redteam-doctrine/` (source commit `005aa7207445cc98a2c29428a137629681d304b4`, doctrine 0.1.0-draft). The verdict is `pass`, `warn`, or `block`. Every claim must map to evidence: a test name, an artifact field, or a commit SHA. Agents may open pull requests; they never merge. The owner merges. This repository does not run a blocking doctrine workflow.
