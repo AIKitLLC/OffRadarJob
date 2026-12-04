@@ -142,7 +142,7 @@ export const ApplyTypeEnum = z.enum([
 ]);
 export type ApplyType = z.infer<typeof ApplyTypeEnum>;
 
-export const JobStatusEnum = z.enum(["open", "closed"]);
+export const JobStatusEnum = z.enum(["open", "closed", "duplicate"]);
 export type JobStatus = z.infer<typeof JobStatusEnum>;
 
 export const SeniorityLevelEnum = z.enum([
@@ -190,6 +190,14 @@ export const JobSchema = z.object({
   applyTarget: z.string().min(1),
   status: JobStatusEnum,
   contentHash: z.string().min(1),
+  /** Earliest posting this row copies. Set only when status is duplicate. */
+  canonicalJobId: z.string().min(1).nullable().optional(),
+  /** company + normalized title + normalized location. */
+  postingKey: z.string().min(1).nullable().optional(),
+  /** Locations folded onto one posting when several sites share one apply URL. */
+  locations: z.array(z.string()).optional(),
+  /** Same apply URL is used by a different title. Not merged. */
+  applyUrlConflict: z.boolean().optional(),
   companyName: z.string().nullable().optional(),
   companyWebsite: z.string().nullable().optional(),
   firstSeenAt: z.number().int().positive(),
