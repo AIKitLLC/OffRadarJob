@@ -1,6 +1,9 @@
 import { isAcceptableApplyTarget, normalizeApplyTarget } from "../services/link-checker.js";
 import { loadDedupListings, refreshCanonicalPosting, applyPostingDedupPlan } from "../quality/apply-posting-dedup.js";
 import { decideIngestDedup } from "../quality/posting-dedup-plan.js";
+import { preferredCompanyName } from "../quality/company-display-name.js";
+import { loadQualityAllowlist } from "../quality/apply-non-job-filter.js";
+import { isQualityAllowlisted, nonJobReason } from "../quality/non-job-rules.js";
 import { ID1Database } from "./types.js";
 import {
   Company,
@@ -360,6 +363,7 @@ export class CompanyRepository {
   constructor(private readonly db: ID1Database) {}
 
   public async upsert(company: Company): Promise<void> {
+    const displayName = preferredCompanyName(company.name, company.domain).name;
     const query = `
       INSERT INTO companies (
         id, domain, name, tagline, description, website_url,
@@ -395,7 +399,7 @@ export class CompanyRepository {
       .bind(
         company.id,
         company.domain,
-        company.name,
+        displayName,
         company.tagline ?? null,
         company.description ?? null,
         company.websiteUrl,
@@ -1062,7 +1066,25 @@ export class JobRepository {
     if (!isAcceptableApplyTarget(applyType, applyTarget)) {
       return false;
     }
-    const deduping = job.status === "open";
+    const companyRow = await this.db
+      .prepare("SELECT name, domain FROM companies WHERE id = ?")
+      .bind(job.companyId)
+      .first<{ name?: string; domain?: string }>();
+    const allowlist = await loadQualityAllowlist(this.db);
+    const rejection = isQualityAllowlisted(
+      { id: job.id, title: job.title, companyName: companyRow?.name },
+      allowlist
+    )
+      ? null
+      : nonJobReason({
+          title: job.title,
+          department: job.department,
+          applyTarget,
+          companyName: companyRow?.name,
+          companyDomain: companyRow?.domain,
+        });
+    const storedStatus = rejection ? "rejected" : job.status;
+    const deduping = storedStatus === "open";
     let decision: ReturnType<typeof decideIngestDedup> | null = null;
     if (deduping) {
       const incoming = {
@@ -1143,7 +1165,7 @@ export class JobRepository {
         job.rawContent ?? null,
         applyType,
         applyTarget,
-        job.status,
+        storedStatus,
         job.contentHash,
         job.firstSeenAt,
         job.lastSeenAt
@@ -1171,6 +1193,12 @@ export class JobRepository {
           specRepeatCopyIds: [],
         });
       }
+    }
+    if (rejection) {
+      await this.db
+        .prepare(`UPDATE jobs SET rejected_reason = ? WHERE id = ? /* non_job_reason */`)
+        .bind(rejection, job.id)
+        .run();
     }
     return true;
   }
