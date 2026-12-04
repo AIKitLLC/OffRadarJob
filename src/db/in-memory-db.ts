@@ -384,6 +384,16 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
       return { results: rows as T[], success: true };
     }
 
+    if (q.includes("shadow_score_jobs")) {
+      const rows = Array.from(this.db.tables.get("job_score_snapshots")!.values());
+      return { results: rows as T[], success: true };
+    }
+
+    if (q.includes("shadow_score_companies")) {
+      const rows = Array.from(this.db.tables.get("company_score_snapshots")!.values());
+      return { results: rows as T[], success: true };
+    }
+
     if (q.includes("apply_target_load")) {
       const rows = Array.from(this.db.tables.get("jobs")!.values());
       return { results: rows as T[], success: true };
@@ -1268,14 +1278,18 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
     }
 
     if (q.includes("job_score_snapshot_insert")) {
-      const [jobId, snapshotDate, version, createdAt] = this.boundValues;
+      const [jobId, snapshotDate, score, grade, components, caps, flags, version, createdAt] = this.boundValues;
       const table = this.db.tables.get("job_score_snapshots")!;
       const key = `${jobId}|${snapshotDate}`;
       if (!table.has(key)) {
         table.set(key, {
           job_id: String(jobId),
           snapshot_date: String(snapshotDate),
-          score: null,
+          score: score == null ? null : Number(score),
+          grade: grade == null ? null : String(grade),
+          components_json: components == null ? null : String(components),
+          caps_json: caps == null ? null : String(caps),
+          flags_json: flags == null ? null : String(flags),
           methodology_version: String(version),
           created_at: Number(createdAt),
         });
@@ -1284,14 +1298,16 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
     }
 
     if (q.includes("company_score_snapshot_insert")) {
-      const [companyId, snapshotDate, version, createdAt] = this.boundValues;
+      const [companyId, snapshotDate, score, grade, components, version, createdAt] = this.boundValues;
       const table = this.db.tables.get("company_score_snapshots")!;
       const key = `${companyId}|${snapshotDate}`;
       if (!table.has(key)) {
         table.set(key, {
           company_id: String(companyId),
           snapshot_date: String(snapshotDate),
-          score: null,
+          score: score == null ? null : Number(score),
+          grade: grade == null ? null : String(grade),
+          components_json: components == null ? null : String(components),
           methodology_version: String(version),
           created_at: Number(createdAt),
         });

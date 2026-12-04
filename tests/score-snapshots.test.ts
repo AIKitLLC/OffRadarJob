@@ -47,8 +47,10 @@ describe("score snapshots", () => {
     const table = db.tables.get("job_score_snapshots")!;
     const stored = table.get("j1|2026-12-04");
     expect(first.jobs).toBe(1);
+    expect(first.notEnoughData).toBe(1);
     expect(stored?.["score"]).toBeNull();
-    expect(stored?.["methodology_version"]).toBe("2026-12-04.0");
+    expect(stored?.["grade"]).toBe("N/A");
+    expect(stored?.["methodology_version"]).toBe("0.1");
     const createdAt = stored?.["created_at"];
 
     db.tables.get("job_score_snapshots")!.set("old|2000-01-01", {
@@ -62,7 +64,8 @@ describe("score snapshots", () => {
     expect(second.jobs).toBe(1);
     expect(table.size).toBe(1);
     expect(table.get("j1|2026-12-04")?.["created_at"]).toBe(createdAt);
-    expect(table.get("j1|2026-12-04")?.["methodology_version"]).toBe("2026-12-04.0");
+    expect(table.get("j1|2026-12-04")?.["methodology_version"]).toBe("0.1");
+    expect(table.get("j1|2026-12-04")?.["grade"]).toBe("N/A");
     expect(db.tables.get("score_methodology_versions")!.size).toBe(1);
   });
 
