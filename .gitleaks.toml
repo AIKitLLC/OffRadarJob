@@ -16,8 +16,14 @@ paths = ['''^src/index\.ts$''']
 condition = "AND"
 
 [[allowlists]]
-description = "Reviewed synthetic test-DB tokens (introduced in def8369 / c7d9491)"
+description = "Reviewed synthetic test-DB tokens (introduced in b98251e / 084c687; were def8369 / c7d9491 before the 2026-12-04 history rewrite)"
 targetRules = ["generic-api-key"]
-commits = ["def8369974e25f0688d33b4118fcacc37e04b227", "c7d94911b45b94c2b730e174b732af04ba383241"]
+commits = ["b98251e3e564db51bec9ce83657184c4ec4de7d0", "084c6877a7c8fd37254af3546e4696e5e545a0bd"]
 paths = ['''^tests/newgrad\.test\.ts$''', '''^tests/telegram-admin\.test\.ts$''']
 condition = "AND"
+
+[[allowlists]]
+description = "Old DEFAULT_ADMIN_TOKEN value was replaced with REDACTED in all history (2026-12-04 rewrite)"
+targetRules = ["offradar-admin-token"]
+regexTarget = "match"
+regexes = ['''["']REDACTED["']''']
