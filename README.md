@@ -223,7 +223,7 @@ Before the first deploy from `main`, confirm the remote database's `d1_migration
 
 ## 🤖 Contributing & Agent Guidelines
 
-Autonomous coding agents and human contributors are welcome!
+Autonomous coding agents and human contributors are welcome! Start with [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, and the pull-request flow, and please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ### Golden Rule for Agents: Check for Duplicates First
 Before creating any GitHub issue, bug report, or feature request, you **must** query GitHub to verify whether an equivalent issue already exists:
