@@ -728,14 +728,14 @@ export default {
     }
 
     // Shared stats loader (KV-cached) used by /api/stats and the server-rendered dashboard.
-    // v8: counts only open (not closed/hidden) jobs; jobsCount matches the default /api/jobs total (tech roles).
-    const loadPublicStats = () => getOrSetKvCache(env, "api:stats:v8", 60, async () => {
-      const [companiesCount, jobsCount, allOpenJobsCount, jobSummary, recentLogs, freshness] = await Promise.all([
+    // v9: public payload has no crawl logs. Operational logs stay on GET /api/admin/stats.
+    // v8 counted only open jobs; jobsCount matches the default /api/jobs total (tech roles).
+    const loadPublicStats = () => getOrSetKvCache(env, "api:stats:v9", 60, async () => {
+      const [companiesCount, jobsCount, allOpenJobsCount, jobSummary, freshness] = await Promise.all([
         companyRepo.count(),
         jobRepo.count({ techOnly: true }),
         jobRepo.count(),
         jobRepo.getStatsSummary(),
-        logRepo.getRecent(30),
         jobRepo.getFreshnessMetrics(),
       ]);
       const midwestPct = jobSummary.total > 0 ? Math.round((jobSummary.midwestCount / jobSummary.total) * 100) : 100;
@@ -756,8 +756,6 @@ export default {
           ...freshness,
           cronSchedule: "Daily 02:00 UTC & Weekly Mon 03:00 UTC",
         },
-        logsCount: recentLogs.length,
-        recentLogs,
       };
     });
 
@@ -2459,18 +2457,21 @@ export default {
         jobRepo.getFreshnessMetrics(),
         subscriptionRepo.countSubscribers(),
       ]);
-      return Response.json({
-        companiesCount,
-        jobsCount,
-        logsCount: recentLogs.length,
-        recentLogs,
-        tasks: tasksStats,
-        subscribers: subscriberStats,
-        freshness: {
-          ...freshness,
-          cronSchedule: "Daily 02:00 UTC (Rotating Seeds + Public Sources) & Weekly Mon 03:00 UTC (Full Re-crawl)",
+      return Response.json(
+        {
+          companiesCount,
+          jobsCount,
+          logsCount: recentLogs.length,
+          recentLogs,
+          tasks: tasksStats,
+          subscribers: subscriberStats,
+          freshness: {
+            ...freshness,
+            cronSchedule: "Daily 02:00 UTC (Rotating Seeds + Public Sources) & Weekly Mon 03:00 UTC (Full Re-crawl)",
+          },
         },
-      });
+        { headers: { "Cache-Control": "private, no-store" } }
+      );
     }
 
     // 7. Admin API: List Crawl Tasks

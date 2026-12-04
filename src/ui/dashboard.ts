@@ -404,27 +404,6 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
     }
     .company-desc { font-size: 13px; color: var(--text-muted); flex: 1; }
 
-    .log-terminal {
-      background: #0b101b;
-      border: 1px solid var(--card-border);
-      border-radius: 12px;
-      padding: 16px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 12px;
-      max-height: 500px;
-      overflow-y: auto;
-    }
-    .log-row {
-      display: flex;
-      gap: 12px;
-      padding: 6px 0;
-      border-bottom: 1px solid rgba(255,255,255,0.04);
-    }
-    .log-agent { color: var(--accent); font-weight: 500; min-width: 140px; }
-    .log-status-success { color: var(--success); }
-    .log-status-warning { color: var(--warning); }
-    .log-status-error { color: var(--danger); }
-    .log-time { color: var(--text-muted); min-width: 65px; }
     .tag-grade-founding { background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); font-weight: 700; }
     .tag-grade-lead { background: rgba(234, 179, 8, 0.15); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.3); font-weight: 600; }
     .tag-grade-senior { background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); }
@@ -974,7 +953,6 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
         <button class="tab-btn active" onclick="switchTab('jobs')">Gathered Tech Jobs</button>
         <button class="tab-btn" onclick="switchTab('companies')">Micro-Companies Directory</button>
         <button class="tab-btn" onclick="switchTab('rerank')">⚡ Real-time JD Ranking & Decision CV</button>
-        <button class="tab-btn" onclick="switchTab('telemetry')">Agent Telemetry & Logs</button>
       </div>
       <div class="filter-controls">
         <input type="text" id="search-input" placeholder="🔍 Search roles, tech, or companies..." class="region-select" style="min-width: 250px;" oninput="onSearchInput()" />
@@ -1302,11 +1280,6 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       </div>
     </div>
 
-    <div id="tab-telemetry" class="tab-content">
-      <div class="log-terminal" id="logs-container">
-        <p style="color: var(--text-muted)">Loading telemetry stream...</p>
-      </div>
-    </div>
   </div>
 
   <!-- Modal 1: Telegram Bot Login -->
@@ -1897,7 +1870,6 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
           const grid = document.getElementById('stats-grid');
           if (grid) grid.hidden = false;
         }
-        renderLogs(stats.recentLogs || []);
       } catch (err) {
         console.warn('Stats fetch error:', err);
       }
@@ -2302,25 +2274,6 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
         case 'product_design': return '<span class="tag tag-cat">📐 Product Design</span>';
         default: return '<span class="tag tag-cat">💻 Full-Stack</span>';
       }
-    }
-
-    function renderLogs(logs) {
-      const container = document.getElementById('logs-container');
-      if (!logs || logs.length === 0) {
-        container.innerHTML = '<p style="color: var(--text-muted)">No agent logs available.</p>';
-        return;
-      }
-      container.innerHTML = logs.map(l => {
-        const time = new Date(l.createdAt).toLocaleTimeString('en-US');
-        return \`
-          <div class="log-row">
-            <span class="log-time">[\${escapeHtml(time)}]</span>
-            <span class="log-agent">\${escapeHtml(l.agentName)}</span>
-            <span class="log-status-\${escapeHtml(l.status)}">[\${escapeHtml((l.status || '').toUpperCase())}]</span>
-            <span class="log-msg">\${escapeHtml(l.message)} (\${Number(l.durationMs) || 0}ms)</span>
-          </div>
-        \`;
-      }).join('');
     }
 
     function fillSeed(url) {
