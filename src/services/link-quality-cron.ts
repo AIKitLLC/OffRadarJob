@@ -11,6 +11,7 @@ import {
   recoverBrokenLinksData,
   type BrokenLinkRecoverySummary,
 } from "./broken-link-recovery.js";
+import { backfillExplicitLinkStatus, type LinkStatusBackfill } from "../quality/backfill-link-status.js";
 
 /**
  * Link-check cron. Runs 18 times a day right after the 02:00 UTC crawl
@@ -36,8 +37,12 @@ export async function runLinkQualityCron(
   env: LinkQualityEnv,
   fetchFn: FetchLike = (input, init) => fetch(input, init),
   now: number = Date.now()
-): Promise<{ expired: number; repair: BrokenLinkRecoverySummary; check: LinkCheckBatchSummary }> {
+): Promise<{ expired: number; repair: BrokenLinkRecoverySummary; check: LinkCheckBatchSummary; linkStatus: LinkStatusBackfill }> {
   const started = Date.now();
+  const linkStatus = await backfillExplicitLinkStatus(env.DB).catch((err) => {
+    console.error("[LinkCheckCron] link-status backfill failed", err);
+    return { emailOnly: 0, pending: 0 };
+  });
   const repair = await recoverBrokenLinksData(env.DB, fetchFn, { now, maxFetches: 20 }).catch((err) => {
     console.error("[LinkCheckCron] broken-link recovery failed", err);
     return emptyBrokenLinkRecoverySummary();
@@ -62,5 +67,5 @@ export async function runLinkQualityCron(
   } catch (err) {
     console.error("[LinkCheckCron] failed to write crawl log", err);
   }
-  return { expired, repair, check };
+  return { expired, repair, check, linkStatus };
 }

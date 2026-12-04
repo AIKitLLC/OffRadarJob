@@ -10,6 +10,7 @@ import {
   type FetchLike,
 } from "../src/services/link-checker.js";
 import { runLinkQualityCron, LINK_CHECK_CRON } from "../src/services/link-quality-cron.js";
+import { backfillExplicitLinkStatus } from "../src/quality/backfill-link-status.js";
 import { recoverBrokenLinksData } from "../src/services/broken-link-recovery.js";
 import { SourceReResearcher } from "../src/services/source-re-research.js";
 import { InMemoryD1Database } from "../src/db/in-memory-db.js";
@@ -40,7 +41,7 @@ function fakeFetch(routes: Record<string, Route>) {
   return { fn, calls };
 }
 
-interface Row { id: string; apply_type: string; apply_target: string; status: string; link_fail_count: number; link_checked_at: number | null; last_verified_at: number | null; last_seen_at: number; link_status?: string | null; closed_reason?: string | null }
+interface Row { id: string; apply_type: string; apply_target: string; status: string; link_fail_count: number; link_checked_at: number | null; last_verified_at: number | null; last_dead_at?: number | null; last_seen_at: number; link_status?: string | null; closed_reason?: string | null }
 
 /** Minimal D1 fake that understands exactly the statements the link checker issues. */
 class FakeD1 implements ID1Database {
@@ -68,7 +69,15 @@ class FakeD1 implements ID1Database {
         }
         const [cutoff, limit] = binds as [number, number];
         const res = db.rows
-          .filter((r) => r.status === "open" && ["url", "form"].includes(r.apply_type) && (r.link_checked_at == null || r.link_checked_at < cutoff))
+          .filter((r) => {
+            const recoverable = r.status === "closed" && r.closed_reason === "link_check";
+            return (
+              r.link_status !== "email_only" &&
+              (r.status === "open" || recoverable) &&
+              ["url", "form"].includes(r.apply_type) &&
+              (r.link_checked_at == null || r.link_checked_at < cutoff)
+            );
+          })
           .sort((a, b) => (a.link_checked_at ?? 0) - (b.link_checked_at ?? 0))
           .slice(0, limit);
         return { results: res as unknown as T[], success: true };
@@ -91,12 +100,15 @@ class FakeD1 implements ID1Database {
           }
           return r ? 1 : 0;
         }
+        if (sql.includes("link_status_email_only") || sql.includes("link_status_pending")) return 0;
         if (sql.includes("link_status = ?")) {
-          const [status, fails, now, verified, now2, close, , id] = binds as any[];
+          const [status, fails, now, verified, now2, close, reopen, , , lastDeadAt, id] = binds as any[];
           const r = db.rows.find((x) => x.id === id)!;
           r.link_status = status; r.link_fail_count = fails; r.link_checked_at = now;
+          r.last_dead_at = lastDeadAt;
           if (verified === 1) r.last_verified_at = now2;
           if (close === 1) { r.status = "closed"; r.closed_reason = "link_check"; }
+          else if (reopen === 1) { r.status = "open"; r.closed_reason = null; }
           return 1;
         }
         if (sql.includes("closed_reason = 'stale'")) {
@@ -371,7 +383,58 @@ describe("runLinkCheckBatch (cron, hide after 2 failures)", () => {
     const s2 = await runLinkCheckBatch(db, fn, { now: t0 + 86_400_000 });
     expect(s2.closed).toBe(1);
     expect(db.rows[0]).toMatchObject({ status: "closed", closed_reason: "link_check", link_fail_count: 2 });
+    expect(db.rows[0]?.last_verified_at).toBe(t0 + 86_400_000);
     expect(db.batches).toBe(2);
+
+    const { fn: recover } = fakeFetch({ [DEAD]: { head: [200] }, [OK]: { head: [200] } });
+    const s3 = await runLinkCheckBatch(db, recover, { now: t0 + 3 * 86_400_000 });
+    expect(s3.ok).toBe(2);
+    expect(db.rows[0]).toMatchObject({ status: "open", link_status: "ok", closed_reason: null, link_fail_count: 0 });
+  });
+
+  it("does not hide a second dead result until 24 hours after the first", async () => {
+    const db = new FakeD1([{ apply_target: DEAD }]);
+    const { fn } = fakeFetch({ [DEAD]: { head: [404] } });
+    const t0 = 1_000_000_000_000;
+    await runLinkCheckBatch(db, fn, { now: t0, minRecheckMs: 0 });
+    const early = await runLinkCheckBatch(db, fn, { now: t0 + 20 * 60 * 60 * 1000, minRecheckMs: 0 });
+    expect(early.closed).toBe(0);
+    expect(db.rows[0]).toMatchObject({ status: "open", link_fail_count: 1, link_status: "dead" });
+    const later = await runLinkCheckBatch(db, fn, { now: t0 + 24 * 60 * 60 * 1000, minRecheckMs: 0 });
+    expect(later.closed).toBe(1);
+    expect(db.rows[0]?.status).toBe("closed");
+  });
+
+  it("treats an existing dead check as the first of the two required results", async () => {
+    const t0 = 1_000_000_000_000;
+    const db = new FakeD1([{ apply_target: DEAD, link_status: "dead", link_fail_count: 1, link_checked_at: t0 }]);
+    const { fn } = fakeFetch({ [DEAD]: { head: [404] } });
+    const summary = await runLinkCheckBatch(db, fn, { now: t0 + 24 * 60 * 60 * 1000, minRecheckMs: 0 });
+    expect(summary.closed).toBe(1);
+    expect(db.rows[0]?.last_verified_at).toBe(t0 + 24 * 60 * 60 * 1000);
+  });
+
+  it("does not let an unverifiable result clear a dead streak", async () => {
+    const db = new FakeD1([{ apply_target: DEAD }]);
+    const t0 = 1_000_000_000_000;
+    const dead = fakeFetch({ [DEAD]: { head: [404] } });
+    await runLinkCheckBatch(db, dead.fn, { now: t0, minRecheckMs: 0 });
+    const wall = fakeFetch({ [DEAD]: { head: [403], get: [403] } });
+    const mid = await runLinkCheckBatch(db, wall.fn, { now: t0 + 25 * 60 * 60 * 1000, minRecheckMs: 0 });
+    expect(mid.closed).toBe(0);
+    expect(mid.unverifiable).toBe(1);
+    expect(db.rows[0]).toMatchObject({ status: "open", link_fail_count: 1, last_dead_at: t0 });
+    const later = await runLinkCheckBatch(db, dead.fn, { now: t0 + 50 * 60 * 60 * 1000, minRecheckMs: 0 });
+    expect(later.closed).toBe(1);
+  });
+
+  it("caps checks per host inside one batch", async () => {
+    const rows = Array.from({ length: 6 }, (_, i) => ({ apply_target: `https://a.com/careers/r-${i}` }));
+    const db = new FakeD1(rows);
+    const { fn } = fakeFetch({});
+    const summary = await runLinkCheckBatch(db, fn, { batchSize: 6, maxSubrequests: 40, maxPerHost: 2, now: 1 });
+    expect(summary.checked).toBe(2);
+    expect(summary.skippedForHostLimit).toBe(4);
   });
 
   it("unverifiable results do not count as failures", async () => {
@@ -385,7 +448,7 @@ describe("runLinkCheckBatch (cron, hide after 2 failures)", () => {
     const rows = Array.from({ length: 30 }, (_, i) => ({ apply_target: `https://a.com/careers/r-${i}` }));
     const db = new FakeD1([...rows, { apply_type: "email", apply_target: "x@a.com" }, { status: "closed", apply_target: OK }]);
     const { fn, calls } = fakeFetch({});
-    const s = await runLinkCheckBatch(db, fn, { batchSize: 25, maxSubrequests: 10, concurrency: 3, now: 1 });
+    const s = await runLinkCheckBatch(db, fn, { batchSize: 25, maxSubrequests: 10, maxPerHost: 25, concurrency: 3, now: 1 });
     expect(calls.length).toBeLessThanOrEqual(10);
     expect(s.subrequests).toBe(calls.length);
     expect(s.checked + s.skippedForBudget).toBe(25);
@@ -394,6 +457,38 @@ describe("runLinkCheckBatch (cron, hide after 2 failures)", () => {
 });
 
 // ---- (4) auto-expire -------------------------------------------------------
+
+describe("POST /api/admin/quality/link-status", () => {
+  it("rejects anonymous callers", async () => {
+    const response = await worker.fetch(
+      new Request("https://jobs.ai-kit.net/api/admin/quality/link-status", { method: "POST" }),
+      { DB: new InMemoryD1Database(), ADMIN_TOKEN: "test-admin-secret-0123456789abcdef" } as never,
+      {} as ExecutionContext
+    );
+    expect(response.status).toBe(401);
+  });
+});
+
+describe("explicit link status", () => {
+  it("sets email_only and pending so no job is left null", async () => {
+    const db = new InMemoryD1Database();
+    const repo = new JobRepository(db);
+    const base = {
+      companyId: "co", careerPageId: "page", seniorityLevel: "mid" as const, techCategory: "backend_systems" as const,
+      isTechRole: true, employmentType: "full-time" as const, isRemote: true, remoteScope: "worldwide", skills: [],
+      status: "open" as const, firstSeenAt: 1, lastSeenAt: 1,
+    };
+    await repo.upsert({ ...base, id: "mail", title: "Engineer", contentHash: "hm", applyType: "email", applyTarget: "jobs@example.com" } as unknown as Job);
+    await repo.upsert({ ...base, id: "url", title: "Designer", contentHash: "hu", applyType: "url", applyTarget: "https://example.com/jobs/1" } as unknown as Job);
+    const report = await backfillExplicitLinkStatus(db);
+    expect(report.emailOnly).toBe(1);
+    expect(report.pending).toBe(1);
+    expect(db.tables.get("jobs")!.get("mail")?.["link_status"]).toBe("email_only");
+    expect(db.tables.get("jobs")!.get("url")?.["link_status"]).toBe("pending");
+    const again = await backfillExplicitLinkStatus(db);
+    expect(again).toEqual({ emailOnly: 0, pending: 0 });
+  });
+});
 
 describe("expireStaleJobs", () => {
   const DAY = 86_400_000;
