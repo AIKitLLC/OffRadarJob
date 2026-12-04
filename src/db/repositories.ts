@@ -1,4 +1,6 @@
-import { isAcceptableApplyTarget, normalizeApplyTarget } from "../services/link-checker.js";
+import { isAcceptableApplyTarget } from "../services/link-checker.js";
+import { classifyApplyTarget, publicApplyTarget } from "../quality/apply-target-class.js";
+import { stampApplyTargetQuality } from "../quality/apply-apply-target-fix.js";
 import { loadDedupListings, refreshCanonicalPosting, applyPostingDedupPlan } from "../quality/apply-posting-dedup.js";
 import { decideIngestDedup } from "../quality/posting-dedup-plan.js";
 import { preferredCompanyName } from "../quality/company-display-name.js";
@@ -1012,9 +1014,9 @@ export const MOUNTAIN_SQL_CONDITION = `(
   OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, wy %'
 )`;
 
-/** Public listings only show open jobs and exclude un-decoded Cloudflare email-protection URLs. */
+/** Public listings only show open jobs, never a Cloudflare obfuscation URL, and never a labeled landing page. */
 export const OPEN_JOB_SQL =
-  "j.status = 'open' AND LOWER(COALESCE(j.apply_target, '')) NOT LIKE '%/cdn-cgi/%'";
+  "j.status = 'open' AND LOWER(COALESCE(j.apply_target, '')) NOT LIKE '%/cdn-cgi/%' AND COALESCE(j.apply_target_quality, '') != 'listing'";
 
 /** Exclude j.raw_content from list/paged projections to keep D1 payloads and Worker JSON lean. */
 export const JOB_LIST_COLUMNS = [
@@ -1060,9 +1062,9 @@ export class JobRepository {
    * A job closed by the link checker stays closed on re-crawl unless its apply URL changed.
    */
   public async upsert(job: Job): Promise<boolean> {
-    const normalized = normalizeApplyTarget(job.applyType, job.applyTarget);
-    const applyType = normalized.applyType as Job["applyType"];
-    const applyTarget = normalized.applyTarget;
+    const classified = classifyApplyTarget(job.applyType, job.applyTarget);
+    const applyType = classified.applyType as Job["applyType"];
+    const applyTarget = classified.applyTarget;
     if (!isAcceptableApplyTarget(applyType, applyTarget)) {
       return false;
     }
@@ -1171,6 +1173,13 @@ export class JobRepository {
         job.lastSeenAt
       )
       .run();
+    const conflict = decision?.plan.conflicts.find((row) => row.ids.includes(job.id));
+    await stampApplyTargetQuality(this.db, job.id, conflict ? "suspect" : classified.quality);
+    if (conflict) {
+      for (const peerId of conflict.ids) {
+        if (peerId !== job.id) await stampApplyTargetQuality(this.db, peerId, "suspect");
+      }
+    }
     if (decision?.action === "insert") {
       const stamp = decision.plan.canonicals.find((row) => row.id === job.id);
       const demotions = decision.plan.duplicates.filter((mark) => mark.id !== job.id);
@@ -1525,6 +1534,7 @@ export class JobRepository {
       Number(row["is_midwest"] ?? 0) === 1 ||
       row["is_midwest"] === true ||
       detectedRegion === "midwest";
+    const shownApply = publicApplyTarget(String(row["apply_type"] ?? "url"), String(row["apply_target"] ?? ""));
 
     return {
       id: String(row["id"]),
@@ -1545,8 +1555,8 @@ export class JobRepository {
       skills,
       descriptionSummary: row["description_summary"] != null ? String(row["description_summary"]) : undefined,
       rawContent: row["raw_content"] != null ? String(row["raw_content"]) : undefined,
-      applyType: (row["apply_type"] as any) ?? "url",
-      applyTarget: String(row["apply_target"]),
+      applyType: shownApply.applyType as Job["applyType"],
+      applyTarget: shownApply.applyTarget,
       status: (row["status"] as any) ?? "open",
       contentHash: String(row["content_hash"]),
       companyName: row["company_name"] != null ? String(row["company_name"]) : undefined,

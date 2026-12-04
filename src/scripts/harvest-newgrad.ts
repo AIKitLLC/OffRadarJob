@@ -2,6 +2,7 @@ import { NewGradHarvester } from "../harvesters/newgrad-harvester.js";
 import { NEW_GRAD_MIDWEST_SEEDS } from "../demo/newgrad-seeds.js";
 import { inferTechCategory } from "../harvesters/public-source-harvester.js";
 import { detectUsRegion } from "../db/repositories.js";
+import { classifyApplyTarget } from "../quality/apply-target-class.js";
 import { execSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -106,8 +107,8 @@ async function main() {
           '${JSON.stringify(j.skills).replace(/'/g, "''")}',
           ${j.descriptionSummary ? `'${j.descriptionSummary.replace(/'/g, "''")}'` : "NULL"},
           ${j.rawContent ? `'${j.rawContent.replace(/'/g, "''")}'` : "NULL"},
-          '${j.applyType}',
-          '${j.applyTarget.replace(/'/g, "''")}',
+          '${classifyApplyTarget(j.applyType, j.applyTarget).applyType}',
+          '${classifyApplyTarget(j.applyType, j.applyTarget).applyTarget.replace(/'/g, "''")}',
           '${j.status}',
           '${j.contentHash}',
           ${j.firstSeenAt},

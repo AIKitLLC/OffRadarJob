@@ -1,4 +1,5 @@
 import type { ID1Database } from "../db/types.js";
+import { EMAIL_ONLY_TARGET } from "../quality/role-based-email.js";
 import {
   isAcceptableApplyTarget,
   isCloudflareEmailProtectionUrl,
@@ -140,6 +141,7 @@ async function recoverJobFromSource(
     const normalizedCompanyEmail = normalizeApplyTarget("email", company.contact_email);
     if (
       normalizedCompanyEmail.applyType === "email" &&
+      normalizedCompanyEmail.applyTarget !== EMAIL_ONLY_TARGET &&
       isAcceptableApplyTarget(normalizedCompanyEmail.applyType, normalizedCompanyEmail.applyTarget)
     ) {
       return normalizedCompanyEmail;
@@ -192,6 +194,7 @@ export async function recoverBrokenLinksData(
 
     const normalized = normalizeApplyTarget(row.apply_type, row.apply_target);
     if (
+      normalized.applyTarget !== EMAIL_ONLY_TARGET &&
       (normalized.applyType !== row.apply_type || normalized.applyTarget !== row.apply_target) &&
       isAcceptableApplyTarget(normalized.applyType, normalized.applyTarget)
     ) {
@@ -252,6 +255,7 @@ export async function recoverBrokenLinksData(
     const normalized = normalizeApplyTarget("email", company.contact_email);
     if (
       normalized.applyType === "email" &&
+      normalized.applyTarget !== EMAIL_ONLY_TARGET &&
       normalized.applyTarget !== company.contact_email &&
       isAcceptableApplyTarget(normalized.applyType, normalized.applyTarget)
     ) {
@@ -262,7 +266,11 @@ export async function recoverBrokenLinksData(
       );
       continue;
     }
-    if (normalized.applyType === "email" && isAcceptableApplyTarget(normalized.applyType, normalized.applyTarget)) {
+    if (
+      normalized.applyType === "email" &&
+      normalized.applyTarget !== EMAIL_ONLY_TARGET &&
+      isAcceptableApplyTarget(normalized.applyType, normalized.applyTarget)
+    ) {
       continue;
     }
 
