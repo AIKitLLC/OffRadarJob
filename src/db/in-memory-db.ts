@@ -1103,7 +1103,7 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
         seniorityLevel, techCategory, isTechRole,
         employmentType, location, isRemote, remoteScope, salaryMin, salaryMax, salaryCurrency,
         skills, descriptionSummary, rawContent, applyType, applyTarget,
-        status, contentHash, firstSeenAt, lastSeenAt
+        status, contentHash, firstSeenAt, lastSeenAt, postedAt
       ] = this.boundValues;
 
       const targetLower = String(applyTarget ?? "").toLowerCase();
@@ -1154,6 +1154,14 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
           existingId = rowId;
           break;
         }
+      }
+      if (existingId) {
+        const existing = table.get(existingId)!;
+        record["first_seen_at"] = Number(existing["first_seen_at"]);
+        record["posted_at"] = postedAt != null ? Number(postedAt) : (existing["posted_at"] ?? null);
+        record["id"] = existing["id"];
+      } else {
+        record["posted_at"] = postedAt != null ? Number(postedAt) : null;
       }
       table.set(existingId ?? String(id), record);
       return { success: true };

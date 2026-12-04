@@ -5,6 +5,7 @@
  */
 
 import { inferSeniority, inferTechCategory } from "./public-source-harvester.js";
+import { postedAtMillis } from "../quality/posted-at.js";
 import { EmploymentType, ApplyType, SeniorityLevel, TechCategory } from "../types/domain.js";
 
 export interface AtsJobPosting {
@@ -21,6 +22,8 @@ export interface AtsJobPosting {
   skills: string[];
   seniorityLevel: SeniorityLevel;
   techCategory: TechCategory;
+  /** Epoch ms from the ATS. Absent when the payload has no posted date. */
+  postedAt?: number | null;
 }
 
 export class AtsHarvester {
@@ -88,6 +91,7 @@ export class AtsHarvester {
         skills,
         seniorityLevel: seniority,
         techCategory,
+        postedAt: postedAtMillis(j.publishedAt),
       });
     }
 
@@ -133,6 +137,7 @@ export class AtsHarvester {
         skills,
         seniorityLevel: seniority,
         techCategory,
+        postedAt: postedAtMillis(j.first_published),
       });
     }
 
@@ -178,6 +183,7 @@ export class AtsHarvester {
         skills,
         seniorityLevel: seniority,
         techCategory,
+        postedAt: postedAtMillis(j.createdAt),
       });
     }
 
