@@ -122,11 +122,15 @@ describe("locationMatches and matchedLocation", () => {
   });
 
   it("matches City, ST needles when city appears in haystack and state matches location", () => {
+    // Needle "Naperville, Illinois" is not a literal substring of "Naperville, IL",
+    // so this exercises the City, ST (lastIndexOf(",")) fallback branch.
+    const naperville = job({ id: "city_st_naperville", location: "Naperville, IL" });
+    expect(locationMatches(naperville, ["Naperville, Illinois"])).toBe(true);
+
     const peoria = job({ id: "city_st", location: "Peoria, Illinois" });
-    expect(locationMatches(peoria, ["Peoria, IL"])).toBe(true);
     expect(locationMatches(peoria, ["Peoria, MO"])).toBe(false);
 
-    // Current behavior: matchesUsState falls back to state.majorCities, which lists "Springfield" for MO.
+    // Known false positive, see #101: matchesUsState falls back to state.majorCities, which lists "Springfield" for MO.
     const springfield = job({ id: "springfield_il_mo", location: "Springfield, Illinois" });
     expect(locationMatches(springfield, ["Springfield, MO"])).toBe(true);
   });
