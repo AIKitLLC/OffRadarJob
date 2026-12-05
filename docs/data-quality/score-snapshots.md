@@ -1,8 +1,8 @@
 # SNAPSHOT-TABLE (issue #64)
 
-Four new tables record one row per job per UTC day, one company score row per company per day, and one weekly company row. The score columns are null. Shadow scoring is a later change and must not rewrite a row that already exists: every insert is `INSERT OR IGNORE`, and the methodology version is part of the stored row.
+Four new tables record one row per job per UTC day, one company score row per company per day, and one weekly company row. Issue #65 fills the score columns on a new capture. A row that already exists is not rewritten: every insert is `INSERT OR IGNORE`.
 
-`POST /api/admin/quality/snapshots` captures the current open jobs. There is no new cron and no public route. `GET /api/jobs` does not grow a snapshot field.
+`POST /api/admin/quality/snapshots` captures the current open jobs. `GET /api/admin/quality/scores` is the admin read, behind the same admin auth. There is no new cron and no public route. `GET /api/jobs` does not grow a score field.
 
 ## Retention
 
