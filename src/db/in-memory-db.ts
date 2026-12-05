@@ -375,6 +375,11 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
       return { results: rows as T[], success: true };
     }
 
+    if (q.includes("apply_target_load")) {
+      const rows = Array.from(this.db.tables.get("jobs")!.values());
+      return { results: rows as T[], success: true };
+    }
+
     if (q.includes("posting_dedup_company")) {
       const companyId = String(this.boundValues[0]);
       const rows = Array.from(this.db.tables.get("jobs")!.values()).filter((row) => {
@@ -397,6 +402,10 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
       if (sourcePolicyApplied(q)) rows = rows.filter(visibleJob);
       if (q.includes("j.status = 'open'") || q.includes("status = 'open'")) {
         rows = rows.filter((row) => String(row["status"] ?? "open") === "open");
+      }
+      if (q.includes("apply_target_quality")) {
+        rows = rows.filter((row) => row["apply_target_quality"] !== "listing");
+        rows = rows.filter((row) => !String(row["apply_target"] ?? "").toLowerCase().includes("/cdn-cgi/"));
       }
 
       let bindingIdx = 0;
@@ -1230,6 +1239,28 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
         }
       }
       return { success: true, meta: { changes } };
+    }
+
+    if (q.includes("apply_target_rewrite")) {
+      const [applyType, applyTarget, quality, , id] = this.boundValues;
+      const existing = this.db.tables.get("jobs")!.get(String(id));
+      if (existing) {
+        existing["apply_type"] = String(applyType);
+        existing["apply_target"] = String(applyTarget);
+        existing["apply_target_quality"] = String(quality);
+        if (quality === "email_withheld") existing["link_status"] = "email_only";
+      }
+      return { success: true, meta: { changes: existing ? 1 : 0 } };
+    }
+
+    if (q.includes("apply_target_quality")) {
+      const [quality, , id] = this.boundValues;
+      const existing = this.db.tables.get("jobs")!.get(String(id));
+      if (existing) {
+        existing["apply_target_quality"] = String(quality);
+        if (quality === "email_withheld") existing["link_status"] = "email_only";
+      }
+      return { success: true, meta: { changes: existing ? 1 : 0 } };
     }
 
     if (q.includes("link_status_email_only")) {
