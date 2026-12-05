@@ -107,7 +107,7 @@ OffRadarJob exposes standard MCP tools for AI IDEs (Claude Desktop, Antigravity,
 - **AI Inference**: Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct`)
 - **Queue & Storage**: Cloudflare Queues, Vectorize
 - **Language**: TypeScript (Strict Mode, `exactOptionalPropertyTypes: true`)
-- **Test Framework**: Vitest (23 files, 257 automated unit, integration, and red-team tests)
+- **Test Framework**: Vitest (automated unit, integration, and red-team tests)
 
 ---
 
@@ -188,7 +188,7 @@ npm run dev
 
 ### Testing & Type Checking
 ```bash
-# Run full Vitest suite (257 tests across 23 test files)
+# Run full Vitest suite
 npm test
 
 # Verify strict TypeScript types
