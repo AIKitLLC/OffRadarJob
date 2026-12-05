@@ -50,9 +50,9 @@ Do not put secrets, API tokens, session cookies, or real candidate, employer, or
 
 Maintainers review and merge. Agents do not merge.
 
-## Pull-request review and the red-team doctrine
+## Pull-request review doctrine
 
-Reviewers score substantive pull requests against the red-team doctrine in [`third_party/redteam-doctrine/`](third_party/redteam-doctrine/) when that directory is present on the branch under review. The doctrine is being added in a separate open pull request ([#85](https://github.com/AIKitLLC/OffRadarJob/pull/85)) and may not be on `main` yet. Verdicts are `pass`, `warn`, or `block`, and claims should map to evidence in the diff. You do not need to vendor or edit those files in a typical contribution.
+Reviewers score substantive pull requests against the public ArcadeAttest review loop described in [AGENTS.md](AGENTS.md#review-doctrine). Verdicts are `pass`, `warn`, or `block`, and claims should map to evidence in the diff. You do not need to copy or edit any doctrine text in a typical contribution.
 
 ## License
 
