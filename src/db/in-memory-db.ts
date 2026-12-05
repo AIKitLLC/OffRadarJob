@@ -26,6 +26,7 @@ export class InMemoryD1Database implements ID1Database {
     this.tables.set("saved_job_filters", new Map());
     this.tables.set("job_quality_decisions", new Map());
     this.tables.set("match_alerts", new Map());
+    this.tables.set("quality_allowlist", new Map());
   }
 
   public prepare(query: string): ID1PreparedStatement {
@@ -69,6 +70,31 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
 
   public async all<T = unknown>(): Promise<ID1Result<T>> {
     const q = this.query.trim();
+
+    if (q.includes("quality_allowlist_load")) {
+      const rows = Array.from(this.db.tables.get("quality_allowlist")?.values() ?? []);
+      return { results: rows as T[], success: true };
+    }
+
+    if (q.includes("company_name_load")) {
+      const rows = Array.from(this.db.tables.get("companies")!.values());
+      return { results: rows as T[], success: true };
+    }
+
+    if (q.includes("non_job_load")) {
+      const companies = this.db.tables.get("companies")!;
+      const rows = Array.from(this.db.tables.get("jobs")!.values())
+        .filter((row) => row["status"] === "open" || row["status"] === "rejected")
+        .map((row) => {
+          const company = companies.get(String(row["company_id"]));
+          return {
+            ...row,
+            company_name: company?.["name"] ?? null,
+            company_domain: company?.["domain"] ?? null,
+          };
+        });
+      return { results: rows as T[], success: true };
+    }
 
     // Companies queries
     if (q.includes("FROM companies") && q.includes("WHERE domain = ?")) {
@@ -1211,6 +1237,55 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
           existing["status"] = "closed";
           existing["closed_reason"] = "link_check";
         }
+      }
+      return { success: true, meta: { changes: existing ? 1 : 0 } };
+    }
+
+    if (q.includes("INTO quality_allowlist")) {
+      const [id, kind, value, createdAt] = this.boundValues;
+      this.db.tables.get("quality_allowlist")!.set(String(id), {
+        id: String(id),
+        kind: String(kind),
+        value: String(value),
+        created_at: Number(createdAt),
+      });
+      return { success: true };
+    }
+
+    if (q.includes("non_job_reason")) {
+      const [reason, id] = this.boundValues;
+      const existing = this.db.tables.get("jobs")!.get(String(id));
+      if (existing) existing["rejected_reason"] = String(reason);
+      return { success: true, meta: { changes: existing ? 1 : 0 } };
+    }
+
+    if (q.includes("non_job_reject")) {
+      const [reason, id] = this.boundValues;
+      const existing = this.db.tables.get("jobs")!.get(String(id));
+      if (existing && existing["status"] !== "closed") {
+        existing["status"] = "rejected";
+        existing["rejected_reason"] = String(reason);
+      }
+      return { success: true, meta: { changes: existing ? 1 : 0 } };
+    }
+
+    if (q.includes("non_job_restore")) {
+      const [id] = this.boundValues;
+      const existing = this.db.tables.get("jobs")!.get(String(id));
+      if (existing && existing["status"] === "rejected") {
+        existing["status"] = "open";
+        existing["rejected_reason"] = null;
+      }
+      return { success: true, meta: { changes: existing ? 1 : 0 } };
+    }
+
+    if (q.includes("company_display_name")) {
+      const [name, updatedAt, id] = this.boundValues;
+      const existing = this.db.tables.get("companies")!.get(String(id));
+      if (existing) {
+        if (existing["previous_name"] == null) existing["previous_name"] = existing["name"];
+        existing["name"] = String(name);
+        existing["updated_at"] = Number(updatedAt);
       }
       return { success: true, meta: { changes: existing ? 1 : 0 } };
     }
