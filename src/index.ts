@@ -63,6 +63,7 @@ import { runLinkCheckBatch } from "./services/link-checker.js";
 import { recoverBrokenLinksData } from "./services/broken-link-recovery.js";
 import { applyPostingDedup } from "./quality/apply-posting-dedup.js";
 import { applyNonJobFilter } from "./quality/apply-non-job-filter.js";
+import { backfillExplicitLinkStatus } from "./quality/backfill-link-status.js";
 import { DENYLISTED_ADMIN_TOKEN_HASHES } from "./admin-token-denylist.js";
 import { isBlockedApplyHost } from "./services/apply-url-guard.js";
 
@@ -3413,6 +3414,25 @@ export default {
       try {
         const report = await applyPostingDedup(env.DB);
         return Response.json({ success: true, report });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return Response.json({ error: msg }, { status: 500 });
+      }
+    }
+
+    if (path === "/api/admin/quality/link-status" && request.method === "POST") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      try {
+        const report = await backfillExplicitLinkStatus(env.DB);
+        return Response.json({
+          success: true,
+          report,
+          cadence: "url and form jobs are rechecked at least every 14 days by the existing link-check cron",
+          perHostLimit: 4,
+          hideRule: "two consecutive dead results at least 24 hours apart",
+        });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         return Response.json({ error: msg }, { status: 500 });
