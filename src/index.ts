@@ -61,6 +61,7 @@ import { CandidateMatchService } from "./pipeline/candidate-match-service.js";
 import { LINK_CHECK_CRON, runLinkQualityCron } from "./services/link-quality-cron.js";
 import { runLinkCheckBatch } from "./services/link-checker.js";
 import { recoverBrokenLinksData } from "./services/broken-link-recovery.js";
+import { applyPostingDedup } from "./quality/apply-posting-dedup.js";
 import { DENYLISTED_ADMIN_TOKEN_HASHES } from "./admin-token-denylist.js";
 import { isBlockedApplyHost } from "./services/apply-url-guard.js";
 
@@ -3397,6 +3398,20 @@ export default {
           ...result,
           message: `Data recovery completed: ${result.repair.decodedEmails} obfuscated emails decoded, ${result.repair.recoveredJobsFromSource} jobs recovered from source, ${result.repair.closedInvalidJobs} invalid links quarantined (retained), ${result.repair.recoveredCareerPages} career pages rediscovered.`,
         });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return Response.json({ error: msg }, { status: 500 });
+      }
+    }
+
+    // 15g. Admin API: hide repeat copies (soft status, reversible). No delete.
+    if (path === "/api/admin/quality/dedup" && request.method === "POST") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      try {
+        const report = await applyPostingDedup(env.DB);
+        return Response.json({ success: true, report });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         return Response.json({ error: msg }, { status: 500 });
