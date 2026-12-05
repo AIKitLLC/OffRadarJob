@@ -1,22 +1,17 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "off-radar-jobs",
-  "account_id": "05130ca1f0bdabbab4d08a5d75544e92",
+  "account_id": "6aba7bfe73cb96bea80233da0160bee3",
   "main": "src/index.ts",
   "compatibility_date": "2025-02-24",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
-  "routes": [
-    {
-      "pattern": "jobs.ai-kit.net",
-      "custom_domain": true
-    }
-  ],
+  // The public hostname stays on the edge proxy. This Worker is reached at workers.dev.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "off_radar_db",
-      "database_id": "884e70ab-0716-4303-bbfd-3e0d4d1a6571",
+      "database_id": "8c9d4b56-51d7-47ad-8ce7-050a0243820e",
       "migrations_dir": "migrations"
     }
   ],
@@ -26,7 +21,7 @@
   "kv_namespaces": [
     {
       "binding": "CACHE",
-      "id": "4234513ec026494da79d9e0b02542c3b"
+      "id": "de2a8df5aa8245ec87b8c1d477b34ed3"
     }
   ],
   "queues": {
@@ -35,7 +30,7 @@
       { "binding": "PROFILE_QUEUE", "queue": "profile-queue" },
       { "binding": "HUNT_QUEUE", "queue": "career-hunt-queue" },
       { "binding": "EXTRACT_QUEUE", "queue": "job-extract-queue" },
-      { "binding": "DLQ", "queue": "off-radar-dlq" }
+      { "binding": "DLQ", "queue": "off-radar-jobs-dlq" }
     ],
     "consumers": [
       {
@@ -43,28 +38,28 @@
         "max_batch_size": 10,
         "max_batch_timeout": 5,
         "max_retries": 3,
-        "dead_letter_queue": "off-radar-dlq"
+        "dead_letter_queue": "off-radar-jobs-dlq"
       },
       {
         "queue": "profile-queue",
         "max_batch_size": 10,
         "max_batch_timeout": 5,
         "max_retries": 3,
-        "dead_letter_queue": "off-radar-dlq"
+        "dead_letter_queue": "off-radar-jobs-dlq"
       },
       {
         "queue": "career-hunt-queue",
         "max_batch_size": 10,
         "max_batch_timeout": 5,
         "max_retries": 3,
-        "dead_letter_queue": "off-radar-dlq"
+        "dead_letter_queue": "off-radar-jobs-dlq"
       },
       {
         "queue": "job-extract-queue",
         "max_batch_size": 10,
         "max_batch_timeout": 5,
         "max_retries": 3,
-        "dead_letter_queue": "off-radar-dlq"
+        "dead_letter_queue": "off-radar-jobs-dlq"
       }
     ]
   },

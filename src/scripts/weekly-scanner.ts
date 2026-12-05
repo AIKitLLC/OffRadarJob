@@ -13,7 +13,7 @@
 import { SMB_CATALOGUE, SmbHarvester } from "../harvesters/smb-harvester.js";
 import { execSync } from "node:child_process";
 
-const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "05130ca1f0bdabbab4d08a5d75544e92";
+const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "6aba7bfe73cb96bea80233da0160bee3";
 
 async function main() {
   console.log("=======================================================================");

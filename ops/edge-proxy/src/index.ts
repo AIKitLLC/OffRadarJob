@@ -2,10 +2,10 @@ import { EdgeProxy } from "./edge-proxy.js";
 import { productionHostRoutes } from "./host-route-table.js";
 
 /**
- * Zone ai-kit.net is on a different Cloudflare account than the origin Workers.
- * Custom domains cannot cross accounts, so this Worker only forwards traffic:
+ * Forwards public hostnames. The app Worker does not bind jobs.ai-kit.net;
+ * this proxy keeps that hostname and sends it to the aikit workers.dev origin.
  *   ai-kit.net       -> ai-kit-net.tuannx87.workers.dev
- *   jobs.ai-kit.net  -> off-radar-jobs.tuannx87.workers.dev
+ *   jobs.ai-kit.net  -> off-radar-jobs.tony-6ab.workers.dev
  *   data.ai-kit.net  -> nhtsa-edge-api.tuannx87.workers.dev
  * It has no bindings and stores nothing.
  */
