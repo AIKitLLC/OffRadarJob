@@ -129,6 +129,19 @@ export function buildStateSqlCondition(
   return { sql, bindings };
 }
 
+function hasExplicitOtherUsState(locationText: string, targetCode: string): boolean {
+  const lower = locationText.toLowerCase();
+  for (const s of Object.values(US_STATES)) {
+    if (s.code === targetCode) continue;
+    const nameRe = new RegExp(`(?:^|[^a-z])${s.name.toLowerCase()}(?:$|[^a-z])`);
+    if (nameRe.test(lower)) return true;
+    // Match uppercase 2-letter state abbreviations after a comma or paren so words like "in"/"or" don't false-match
+    const codeRe = new RegExp(`(?:,\\s*|\\()${s.code}(?:\\s+|,|\\)|/|$)`);
+    if (codeRe.test(locationText)) return true;
+  }
+  return false;
+}
+
 /**
  * Checks in-memory if a given location string matches a specified state.
  */
@@ -145,8 +158,8 @@ export function matchesUsState(locationText: string | null | undefined, stateCod
   const regex = new RegExp(`(?:,\\s*|\\s+|\\()${code}(?:\\s+|,|\\)|/|$)`, "i");
   if (regex.test(locationText)) return true;
 
-  // Check major cities if state resolved
-  if (state && state.majorCities) {
+  // Check major cities if state resolved, unless the string explicitly names another US state
+  if (state && state.majorCities && !hasExplicitOtherUsState(locationText, state.code)) {
     for (const city of state.majorCities) {
       if (lower.includes(city.toLowerCase())) {
         return true;
