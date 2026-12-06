@@ -7,7 +7,7 @@ describe("host mapping", () => {
   });
 
   it("maps the jobs host to the jobs Worker", () => {
-    expect(productionHostRoutes.resolve("jobs.ai-kit.net")).toBe("off-radar-jobs.tuannx87.workers.dev");
+    expect(productionHostRoutes.resolve("jobs.ai-kit.net")).toBe("off-radar-jobs.tony-6ab.workers.dev");
   });
 
   it("maps the data host to the NHTSA edge API", () => {
@@ -16,7 +16,7 @@ describe("host mapping", () => {
   });
 
   it("matches hosts case-insensitively", () => {
-    expect(productionHostRoutes.resolve("Jobs.AI-KIT.net")).toBe("off-radar-jobs.tuannx87.workers.dev");
+    expect(productionHostRoutes.resolve("Jobs.AI-KIT.net")).toBe("off-radar-jobs.tony-6ab.workers.dev");
   });
 
   it("does not map unknown hosts", () => {

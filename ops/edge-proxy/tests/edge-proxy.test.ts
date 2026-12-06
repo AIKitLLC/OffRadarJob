@@ -95,8 +95,8 @@ describe("edge proxy", () => {
   it("rewrites Location and every Set-Cookie from the upstream response", async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => {
       const headers = new Headers();
-      headers.set("location", "https://off-radar-jobs.tuannx87.workers.dev/admin?next=/");
-      headers.append("set-cookie", "sid=1; Domain=off-radar-jobs.tuannx87.workers.dev; Path=/; Secure");
+      headers.set("location", "https://off-radar-jobs.tony-6ab.workers.dev/admin?next=/");
+      headers.append("set-cookie", "sid=1; Domain=off-radar-jobs.tony-6ab.workers.dev; Path=/; Secure");
       headers.append("set-cookie", "pref=1; Path=/");
       headers.set("cache-control", "public, max-age=86400");
       return new Response(null, { status: 302, headers });
@@ -110,7 +110,8 @@ describe("edge proxy", () => {
       "pref=1; Path=/",
     ]);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    const [, init] = fetchImpl.mock.calls[0]!;
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe("https://off-radar-jobs.tony-6ab.workers.dev/admin");
     expect(init?.redirect).toBe("manual");
     expect(init?.cache).toBeUndefined();
     expect(init?.cf).toEqual({ cacheTtl: 0 });
