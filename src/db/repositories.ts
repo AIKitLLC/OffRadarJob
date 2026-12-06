@@ -1043,6 +1043,7 @@ export const JOB_LIST_COLUMNS = [
   "j.content_hash",
   "j.first_seen_at",
   "j.last_seen_at",
+  "j.posted_at",
   "j.last_verified_at",
   "j.link_status",
   "j.link_checked_at",
@@ -1122,8 +1123,8 @@ export class JobRepository {
         employment_type, location, is_remote, remote_scope,
         salary_min, salary_max, salary_currency, skills,
         description_summary, raw_content, apply_type, apply_target,
-        status, content_hash, first_seen_at, last_seen_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        status, content_hash, first_seen_at, last_seen_at, posted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(content_hash) DO UPDATE SET
         title = excluded.title,
         seniority_level = excluded.seniority_level,
@@ -1141,7 +1142,8 @@ export class JobRepository {
         last_seen_at = excluded.last_seen_at,
         description_summary = COALESCE(excluded.description_summary, jobs.description_summary),
         apply_type = excluded.apply_type,
-        apply_target = excluded.apply_target
+        apply_target = excluded.apply_target,
+        posted_at = COALESCE(excluded.posted_at, jobs.posted_at)
     `;
 
     await this.db
@@ -1170,7 +1172,8 @@ export class JobRepository {
         storedStatus,
         job.contentHash,
         job.firstSeenAt,
-        job.lastSeenAt
+        job.lastSeenAt,
+        job.postedAt ?? null
       )
       .run();
     const conflict = decision?.plan.conflicts.find((row) => row.ids.includes(job.id));
@@ -1563,6 +1566,7 @@ export class JobRepository {
       companyWebsite: row["company_website"] != null ? String(row["company_website"]) : undefined,
       firstSeenAt: Number(row["first_seen_at"]),
       lastSeenAt: Number(row["last_seen_at"]),
+      postedAt: row["posted_at"] != null ? Number(row["posted_at"]) : null,
       lastVerifiedAt: row["last_verified_at"] != null ? Number(row["last_verified_at"]) : undefined,
       linkStatus: row["link_status"] != null ? String(row["link_status"]) : undefined,
       isMidwest: isMidwestMatch,
