@@ -1,0 +1,105 @@
+/**
+ * Deterministic rejection of articles, FAQs, and page labels that were
+ * stored as jobs. A null reason means the row is a posting.
+ */
+
+import { normalizeListingText } from "./normalize-listing-text.js";
+import { isGenericCompanyLabel } from "./company-display-name.js";
+
+/** Spec path segments, plus the same words with a plural or a hyphen. */
+const NON_JOB_PATH_SEGMENTS = new Set([
+  "about",
+  "about-us",
+  "article",
+  "articles",
+  "blog",
+  "blog-post",
+  "blog-posts",
+  "blogs",
+  "culture",
+  "faq",
+  "faqs",
+  "insights",
+  "learn",
+  "news",
+  "newsroom",
+  "podcast",
+  "podcasts",
+  "press",
+  "press-release",
+  "press-releases",
+  "pressroom",
+  "resources",
+  "stories",
+  "story",
+]);
+
+export interface NonJobInput {
+  title: string;
+  department?: string | null | undefined;
+  applyTarget?: string | null | undefined;
+  companyName?: string | null | undefined;
+  companyDomain?: string | null | undefined;
+}
+
+export type NonJobReason = "title_equals_department" | "question_title" | "non_job_path" | "generic_company_name";
+
+export function nonJobPathSegment(applyTarget: string | null | undefined): string | null {
+  const raw = (applyTarget ?? "").trim();
+  if (!raw) return null;
+  let pathname = raw;
+  try {
+    pathname = new URL(raw).pathname;
+  } catch {
+    const slash = raw.indexOf("/", raw.indexOf("//") + 2);
+    pathname = slash >= 0 ? raw.slice(slash) : "";
+  }
+  let decoded = pathname;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    decoded = pathname;
+  }
+  for (const segment of decoded.split("/")) {
+    const normalized = segment.trim().toLowerCase();
+    if (NON_JOB_PATH_SEGMENTS.has(normalized)) return normalized;
+  }
+  return null;
+}
+
+/**
+ * Company-name rejection applies only when the name is still a generic label
+ * after the domain-derived name could not replace it. A repaired name is a
+ * company, not a reason to drop its postings.
+ */
+export function nonJobReason(input: NonJobInput): NonJobReason | null {
+  const title = (input.title ?? "").trim();
+  const department = (input.department ?? "").trim();
+  if (title && department && normalizeListingText(title) === normalizeListingText(department)) {
+    return "title_equals_department";
+  }
+  if (title.endsWith("?") || title.endsWith("？")) return "question_title";
+  if (nonJobPathSegment(input.applyTarget)) return "non_job_path";
+  if (isGenericCompanyLabel(input.companyName) && !(input.companyDomain && input.companyDomain.trim())) {
+    return "generic_company_name";
+  }
+  return null;
+}
+
+export interface AllowlistEntry {
+  kind: "job_id" | "title" | "company_name";
+  value: string;
+}
+
+export function isQualityAllowlisted(
+  input: { id?: string | undefined; title?: string | undefined; companyName?: string | null | undefined },
+  entries: readonly AllowlistEntry[]
+): boolean {
+  const title = normalizeListingText(input.title);
+  const company = normalizeListingText(input.companyName);
+  return entries.some((entry) => {
+    if (entry.kind === "job_id") return input.id != null && entry.value === input.id;
+    if (entry.kind === "title") return title.length > 0 && normalizeListingText(entry.value) === title;
+    return company.length > 0 && normalizeListingText(entry.value) === company;
+  });
+}
