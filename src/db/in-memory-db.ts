@@ -362,7 +362,14 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
           const status = String(r["status"] ?? "open");
           const applyType = String(r["apply_type"] ?? "url");
           const checkedAt = r["link_checked_at"] != null ? Number(r["link_checked_at"]) : null;
-          return status === "open" && (applyType === "url" || applyType === "form") && (checkedAt === null || checkedAt < cutoff);
+          const linkStatus = String(r["link_status"] ?? "");
+          const recoverable = status === "closed" && r["closed_reason"] === "link_check";
+          return (
+            linkStatus !== "email_only" &&
+            (status === "open" || recoverable) &&
+            (applyType === "url" || applyType === "form") &&
+            (checkedAt === null || checkedAt < cutoff)
+          );
         })
         .slice(0, limit || 20);
       return { results: rows as T[], success: true };
@@ -1225,17 +1232,44 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
       return { success: true, meta: { changes } };
     }
 
+    if (q.includes("link_status_email_only")) {
+      let changes = 0;
+      for (const row of this.db.tables.get("jobs")!.values()) {
+        if (row["apply_type"] === "email" && row["link_status"] !== "email_only") {
+          row["link_status"] = "email_only";
+          changes++;
+        }
+      }
+      return { success: true, meta: { changes } };
+    }
+
+    if (q.includes("link_status_pending")) {
+      let changes = 0;
+      for (const row of this.db.tables.get("jobs")!.values()) {
+        const applyType = String(row["apply_type"] ?? "");
+        if ((applyType === "url" || applyType === "form") && (row["link_status"] == null || row["link_status"] === "")) {
+          row["link_status"] = "pending";
+          changes++;
+        }
+      }
+      return { success: true, meta: { changes } };
+    }
+
     if (q.includes("UPDATE jobs SET link_status = ?")) {
-      const [status, failCount, checkedAt, verified, verifiedAt, close, , id] = this.boundValues;
+      const [status, failCount, checkedAt, verified, verifiedAt, close, reopen, , , lastDeadAt, id] = this.boundValues;
       const existing = this.db.tables.get("jobs")!.get(String(id));
       if (existing) {
         existing["link_status"] = String(status);
         existing["link_fail_count"] = Number(failCount);
         existing["link_checked_at"] = Number(checkedAt);
         if (Number(verified) === 1) existing["last_verified_at"] = Number(verifiedAt);
+        existing["last_dead_at"] = lastDeadAt == null ? null : Number(lastDeadAt);
         if (Number(close) === 1) {
           existing["status"] = "closed";
           existing["closed_reason"] = "link_check";
+        } else if (Number(reopen) === 1) {
+          existing["status"] = "open";
+          existing["closed_reason"] = null;
         }
       }
       return { success: true, meta: { changes: existing ? 1 : 0 } };
