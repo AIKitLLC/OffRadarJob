@@ -38,10 +38,18 @@ describe("matchesUsState and locationMatches disambiguate shared city names acro
     expect(matchesUsState("Springfield", "MO")).toBe(true);
     expect(matchesUsState("Remote in Springfield", "MO")).toBe(true);
     expect(matchesUsState("Chicago", "IL")).toBe(true);
+    expect(matchesUsState("Kansas City", "MO")).toBe(true);
+    expect(matchesUsState("Kansas City", "KS")).toBe(true);
+    expect(matchesUsState("Washington", "DC")).toBe(true);
+    expect(matchesUsState("Washington, D.C.", "DC")).toBe(true);
   });
 
   it("still matches multi-state locations that explicitly list the target state", () => {
     expect(matchesUsState("Chicago, IL / St. Louis, MO", "IL")).toBe(true);
     expect(matchesUsState("Chicago, IL / St. Louis, MO", "MO")).toBe(true);
+    expect(matchesUsState("Kansas City, MO", "MO")).toBe(true);
+    expect(matchesUsState("Kansas City, KS", "KS")).toBe(true);
+    expect(matchesUsState("Kansas City, Kansas", "MO")).toBe(false);
+    expect(matchesUsState("Seattle, Washington", "DC")).toBe(false);
   });
 });
