@@ -62,6 +62,7 @@ import { LINK_CHECK_CRON, runLinkQualityCron } from "./services/link-quality-cro
 import { runLinkCheckBatch } from "./services/link-checker.js";
 import { recoverBrokenLinksData } from "./services/broken-link-recovery.js";
 import { applyPostingDedup } from "./quality/apply-posting-dedup.js";
+import { applyNonJobFilter } from "./quality/apply-non-job-filter.js";
 import { DENYLISTED_ADMIN_TOKEN_HASHES } from "./admin-token-denylist.js";
 import { isBlockedApplyHost } from "./services/apply-url-guard.js";
 
@@ -3411,6 +3412,19 @@ export default {
       }
       try {
         const report = await applyPostingDedup(env.DB);
+        return Response.json({ success: true, report });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return Response.json({ error: msg }, { status: 500 });
+      }
+    }
+
+    if (path === "/api/admin/quality/non-job" && request.method === "POST") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      try {
+        const report = await applyNonJobFilter(env.DB);
         return Response.json({ success: true, report });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);

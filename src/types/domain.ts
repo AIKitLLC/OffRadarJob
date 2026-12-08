@@ -142,7 +142,7 @@ export const ApplyTypeEnum = z.enum([
 ]);
 export type ApplyType = z.infer<typeof ApplyTypeEnum>;
 
-export const JobStatusEnum = z.enum(["open", "closed", "duplicate"]);
+export const JobStatusEnum = z.enum(["open", "closed", "duplicate", "rejected"]);
 export type JobStatus = z.infer<typeof JobStatusEnum>;
 
 export const SeniorityLevelEnum = z.enum([
@@ -198,6 +198,8 @@ export const JobSchema = z.object({
   locations: z.array(z.string()).optional(),
   /** Same apply URL is used by a different title. Not merged. */
   applyUrlConflict: z.boolean().optional(),
+  /** Set when the row is not a posting (status rejected). */
+  rejectedReason: z.string().nullable().optional(),
   companyName: z.string().nullable().optional(),
   companyWebsite: z.string().nullable().optional(),
   firstSeenAt: z.number().int().positive(),
