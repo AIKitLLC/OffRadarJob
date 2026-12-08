@@ -204,6 +204,8 @@ export const JobSchema = z.object({
   companyWebsite: z.string().nullable().optional(),
   firstSeenAt: z.number().int().positive(),
   lastSeenAt: z.number().int().positive(),
+  /** Source posted time in epoch ms. Null when the ATS did not provide one. Never a crawl time. */
+  postedAt: z.number().int().positive().nullable().optional(),
   lastVerifiedAt: z.number().int().positive().optional(),
   linkStatus: z.string().optional(),
   isMidwest: z.boolean().optional(),
