@@ -1,4 +1,6 @@
 import { isAcceptableApplyTarget, normalizeApplyTarget } from "../services/link-checker.js";
+import { loadDedupListings, refreshCanonicalPosting, applyPostingDedupPlan } from "../quality/apply-posting-dedup.js";
+import { decideIngestDedup } from "../quality/posting-dedup-plan.js";
 import { ID1Database } from "./types.js";
 import {
   Company,
@@ -1060,6 +1062,35 @@ export class JobRepository {
     if (!isAcceptableApplyTarget(applyType, applyTarget)) {
       return false;
     }
+    const deduping = job.status === "open";
+    let decision: ReturnType<typeof decideIngestDedup> | null = null;
+    if (deduping) {
+      const incoming = {
+        id: job.id,
+        companyId: job.companyId,
+        title: job.title,
+        location: job.location ?? null,
+        applyType,
+        applyTarget,
+        firstSeenAt: job.firstSeenAt,
+        status: "open" as const,
+      };
+      const peers = await loadDedupListings(this.db, job.companyId);
+      decision = decideIngestDedup(peers, incoming);
+      if (decision.action === "refresh") {
+        const canonicalId = decision.canonicalId;
+        const canonical = decision.plan.canonicals.find((row) => row.id === canonicalId);
+        await refreshCanonicalPosting(
+          this.db,
+          canonicalId,
+          job.lastSeenAt,
+          canonical?.locations ?? [],
+          canonical?.postingKey ?? "",
+          canonical?.applyUrlConflict ?? false
+        );
+        return true;
+      }
+    }
     const query = `
       INSERT INTO jobs (
         id, company_id, career_page_id, title, department,
@@ -1118,6 +1149,29 @@ export class JobRepository {
         job.lastSeenAt
       )
       .run();
+    if (decision?.action === "insert") {
+      const stamp = decision.plan.canonicals.find((row) => row.id === job.id);
+      const demotions = decision.plan.duplicates.filter((mark) => mark.id !== job.id);
+      if (stamp) {
+        await this.db
+          .prepare(
+            `UPDATE jobs
+             SET posting_key = ?, locations_json = ?, canonical_job_id = NULL, apply_url_conflict = ?
+             WHERE id = ?
+             /* posting_dedup_stamp */`
+          )
+          .bind(stamp.postingKey, JSON.stringify(stamp.locations), stamp.applyUrlConflict ? 1 : 0, job.id)
+          .run();
+      }
+      if (demotions.length > 0) {
+        await applyPostingDedupPlan(this.db, {
+          duplicates: demotions,
+          canonicals: [],
+          conflicts: [],
+          specRepeatCopyIds: [],
+        });
+      }
+    }
     return true;
   }
 
