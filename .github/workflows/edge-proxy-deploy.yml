@@ -21,6 +21,7 @@ concurrency:
 jobs:
   deploy:
     name: test and deploy edge proxy
+    environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
