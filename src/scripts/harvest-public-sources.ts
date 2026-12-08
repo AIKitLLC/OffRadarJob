@@ -210,7 +210,6 @@ async function main() {
     console.log("📊 Updated Cluster Database Metrics:");
     console.log(`🏢 Total Tracked Companies: ${stats.companiesCount}`);
     console.log(`💼 Total Extracted Jobs:     ${stats.jobsCount}`);
-    console.log(`📋 Total Telemetry Logs:     ${stats.logsCount}`);
     console.log("===================================================================\n");
   } catch {
     // ignore

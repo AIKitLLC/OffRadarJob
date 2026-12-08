@@ -130,9 +130,10 @@ describe("locationMatches and matchedLocation", () => {
     const peoria = job({ id: "city_st", location: "Peoria, Illinois" });
     expect(locationMatches(peoria, ["Peoria, MO"])).toBe(false);
 
-    // Known false positive, see #101: matchesUsState falls back to state.majorCities, which lists "Springfield" for MO.
+    // Formerly a known false positive (#101); #104 skips the majorCities fallback when the
+    // location explicitly names another US state, so Springfield, Illinois no longer matches MO.
     const springfield = job({ id: "springfield_il_mo", location: "Springfield, Illinois" });
-    expect(locationMatches(springfield, ["Springfield, MO"])).toBe(true);
+    expect(locationMatches(springfield, ["Springfield, MO"])).toBe(false);
   });
 
   it("rejects mismatched cities cleanly", () => {
