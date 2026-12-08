@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { CURATED_SEEDS } from "../seeds/seed-catalogue.js";
+import { classifyApplyTarget } from "../quality/apply-target-class.js";
 import {
   HackerNewsHarvester,
   GitHubDirectoryHarvester,
@@ -567,8 +568,8 @@ async function main() {
       const jobId = `job_${c.id.substring(0, 14)}_${contentHash.substring(0, 12)}`;
       const seniority = r.seniorityLevel || inferSeniority(title);
       const techCategory = r.techCategory || inferTechCategory(title, r.skills || c.techStack);
-      const applyTarget = r.applyTarget || c.careersUrl || c.contactEmail || c.websiteUrl;
-      const applyType = applyTarget.includes("@") ? "email" : "url";
+      const rawApplyTarget = r.applyTarget || c.careersUrl || c.contactEmail || c.websiteUrl;
+      const classifiedApply = classifyApplyTarget(rawApplyTarget.includes("@") ? "email" : "url", rawApplyTarget);
       const descSummary = r.descriptionSummary || `${c.name} is hiring a ${title} (${c.locationHint || "Remote"}).`;
 
       allStatements.push(
@@ -595,8 +596,8 @@ async function main() {
           ${escapeSql(JSON.stringify(r.skills || c.techStack))},
           ${escapeSql(descSummary)},
           NULL,
-          ${escapeSql(applyType)},
-          ${escapeSql(applyTarget)},
+          ${escapeSql(classifiedApply.applyType)},
+          ${escapeSql(classifiedApply.applyTarget)},
           'open',
           ${escapeSql(contentHash)},
           ${now},

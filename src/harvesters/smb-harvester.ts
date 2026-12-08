@@ -5,7 +5,8 @@
 
 import { AtsHarvester, AtsJobPosting } from "./ats-harvester.js";
 import { ID1Database } from "../db/types.js";
-import { isAcceptableApplyTarget, normalizeApplyTarget } from "../services/link-checker.js";
+import { isAcceptableApplyTarget } from "../services/link-checker.js";
+import { classifyApplyTarget } from "../quality/apply-target-class.js";
 import crypto from "node:crypto";
 
 export interface SmbTarget {
@@ -791,7 +792,7 @@ export class SmbHarvester {
       `.trim());
 
       for (const j of jobs) {
-        const normalized = normalizeApplyTarget("url", j.applyUrl);
+        const normalized = classifyApplyTarget("url", j.applyUrl);
         if (!isAcceptableApplyTarget(normalized.applyType, normalized.applyTarget)) {
           continue;
         }
