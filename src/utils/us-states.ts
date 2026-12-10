@@ -129,6 +129,49 @@ export function buildStateSqlCondition(
   return { sql, bindings };
 }
 
+const EXPLICIT_STATE_PATTERNS = Object.values(US_STATES).map((s) => ({
+  code: s.code,
+  nameRe: new RegExp(`(?:^|[^a-z])${s.name.toLowerCase()}(?:$|[^a-z])`),
+  // Match uppercase 2-letter state abbreviations after a comma or paren so words like "in"/"or" don't false-match
+  // (intentionally case-sensitive, so lowercase e.g. "Springfield, il" still falls through).
+  codeRe: new RegExp(`(?:,\\s*|\\()${s.code}(?:\\s+|,|\\)|/|$)`),
+}));
+
+function maskCityOccurrences(locationText: string, majorCities: string[]): string {
+  let masked = locationText;
+  let lower = masked.toLowerCase();
+  // Strip longer city names first so sub-names don't leave fragments.
+  const sortedCities = [...majorCities].sort((a, b) => b.length - a.length);
+  for (const city of sortedCities) {
+    const cityLower = city.toLowerCase();
+    let from = 0;
+    while (from <= lower.length - cityLower.length) {
+      const idx = lower.indexOf(cityLower, from);
+      if (idx === -1) break;
+      const before = masked.slice(0, idx);
+      // Do not mask when the city name appears after a comma or opening paren (e.g. "Seattle, Washington").
+      if (!/(?:,|\()\s*$/.test(before)) {
+        const spaces = " ".repeat(cityLower.length);
+        masked = masked.slice(0, idx) + spaces + masked.slice(idx + cityLower.length);
+        lower = masked.toLowerCase();
+      }
+      from = idx + cityLower.length;
+    }
+  }
+  return masked;
+}
+
+function hasExplicitOtherUsState(locationText: string, targetState: UsStateInfo): boolean {
+  const masked = maskCityOccurrences(locationText, targetState.majorCities);
+  const maskedLower = masked.toLowerCase();
+  for (const { code, nameRe, codeRe } of EXPLICIT_STATE_PATTERNS) {
+    if (code === targetState.code) continue;
+    if (nameRe.test(maskedLower)) return true;
+    if (codeRe.test(masked)) return true;
+  }
+  return false;
+}
+
 /**
  * Checks in-memory if a given location string matches a specified state.
  */
@@ -145,8 +188,8 @@ export function matchesUsState(locationText: string | null | undefined, stateCod
   const regex = new RegExp(`(?:,\\s*|\\s+|\\()${code}(?:\\s+|,|\\)|/|$)`, "i");
   if (regex.test(locationText)) return true;
 
-  // Check major cities if state resolved
-  if (state && state.majorCities) {
+  // Check major cities if state resolved, unless the string explicitly names another US state
+  if (state && state.majorCities && !hasExplicitOtherUsState(locationText, state)) {
     for (const city of state.majorCities) {
       if (lower.includes(city.toLowerCase())) {
         return true;

@@ -2,6 +2,7 @@
 # A failed check fails the workflow.
 # A push to main, or a manual run from main, repeats those checks, applies
 # remote D1 migrations, then deploys. A failed migration does not deploy.
+# Missing CLOUDFLARE_API_TOKEN_6ABA or CLOUDFLARE_ACCOUNT_ID_6ABA fails the deploy job.
 # Actions are pinned to the commit of a release tag.
 # No default token scopes; each job grants only contents: read.
 name: CI
@@ -11,6 +12,9 @@ on:
   push:
     branches:
       - main
+    # A push that only changes the uptime monitor must not re-run checks or deploy.
+    paths-ignore:
+      - .github/workflows/uptime.yml
   workflow_dispatch:
 
 permissions: {}
@@ -62,8 +66,8 @@ jobs:
       run:
         shell: bash
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_6ABA }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_6ABA }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,18 +81,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Verify Cloudflare credentials
-        id: cf_creds
         run: |
           node --input-type=module <<'EOF'
-          import { appendFileSync, readFileSync } from "node:fs";
+          import { readFileSync } from "node:fs";
 
-          const token = process.env.CLOUDFLARE_API_TOKEN ?? "";
-          const accountFromSecret = process.env.CLOUDFLARE_ACCOUNT_ID ?? "";
-          const ghOutput = process.env.GITHUB_OUTPUT ?? "";
+          const token = (process.env.CLOUDFLARE_API_TOKEN ?? "").trim();
+          const accountFromSecret = (process.env.CLOUDFLARE_ACCOUNT_ID ?? "").trim();
           if (token.length === 0 || accountFromSecret.length === 0) {
-            console.log("::notice::Skipping automated Cloudflare deploy: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set in the production environment yet.");
-            if (ghOutput) appendFileSync(ghOutput, "configured=false\n");
-            process.exit(0);
+            console.error("CLOUDFLARE_API_TOKEN_6ABA and CLOUDFLARE_ACCOUNT_ID_6ABA must both be set. Refusing to skip the production deploy.");
+            process.exit(1);
           }
 
           const config = readFileSync("wrangler.jsonc", "utf8");
@@ -102,11 +103,69 @@ jobs:
             console.error("CLOUDFLARE_ACCOUNT_ID does not match account_id in wrangler.jsonc.");
             process.exit(1);
           }
-          if (ghOutput) appendFileSync(ghOutput, "configured=true\n");
+          EOF
+      - name: Preflight Cloudflare token scope
+        run: |
+          node --input-type=module <<'EOF'
+          import { execFileSync } from "node:child_process";
+          import { readFileSync } from "node:fs";
+
+          const config = readFileSync("wrangler.jsonc", "utf8");
+          const accountId = config.match(/"account_id"\s*:\s*"([^"]+)"/)?.[1];
+          const databaseId = config.match(/"database_id"\s*:\s*"([^"]+)"/)?.[1];
+          if (!accountId || !databaseId) {
+            console.error("wrangler.jsonc is missing account_id or database_id.");
+            process.exit(1);
+          }
+
+          function wrangler(args) {
+            return execFileSync("./node_modules/.bin/wrangler", args, {
+              encoding: "utf8",
+              stdio: ["ignore", "pipe", "pipe"],
+            });
+          }
+
+          function parseJson(text) {
+            const objectAt = text.indexOf("{");
+            const arrayAt = text.indexOf("[");
+            const start = objectAt === -1 ? arrayAt : arrayAt === -1 ? objectAt : Math.min(objectAt, arrayAt);
+            if (start === -1) throw new Error("output was not JSON");
+            return JSON.parse(text.slice(start));
+          }
+
+          let who;
+          try {
+            who = parseJson(wrangler(["whoami", "--json"]));
+          } catch {
+            console.error("Preflight failed: wrangler whoami could not authenticate CLOUDFLARE_API_TOKEN_6ABA. The token is missing, invalid, or lacks access to the aikit account.");
+            process.exit(1);
+          }
+          const accounts = Array.isArray(who.accounts) ? who.accounts : [];
+          if (who.loggedIn !== true || !accounts.some((account) => account?.id === accountId)) {
+            console.error(`Preflight failed: wrangler whoami did not show account ${accountId}. CLOUDFLARE_API_TOKEN_6ABA cannot access the aikit account.`);
+            process.exit(1);
+          }
+          console.log(`wrangler whoami: authenticated for account ${accountId}.`);
+
+          let databases;
+          try {
+            databases = parseJson(wrangler(["d1", "list", "--json"]));
+          } catch {
+            console.error("Preflight failed: wrangler d1 list could not read D1. CLOUDFLARE_API_TOKEN_6ABA lacks D1 read scope for off_radar_db.");
+            process.exit(1);
+          }
+          const rows = Array.isArray(databases) ? databases : [];
+          const visible = rows.some((row) => {
+            const id = row?.uuid ?? row?.database_id ?? row?.id;
+            return row?.name === "off_radar_db" && id === databaseId;
+          });
+          if (!visible) {
+            console.error(`Preflight failed: D1 list does not show off_radar_db ${databaseId}. The token lacks scope, or that database is not in this account.`);
+            process.exit(1);
+          }
+          console.log(`wrangler d1 list: off_radar_db ${databaseId} is visible.`);
           EOF
       - name: Apply D1 migrations
-        if: steps.cf_creds.outputs.configured == 'true'
         run: npm exec -- wrangler d1 migrations apply off_radar_db --remote
       - name: Deploy Worker
-        if: steps.cf_creds.outputs.configured == 'true'
         run: npm run deploy

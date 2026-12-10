@@ -1,22 +1,29 @@
 ---
 name: Feature request
 about: Suggest an idea or new capability for this project
-title: 'feat: '
+title: "feat: "
 labels: enhancement
-assignees: ''
-
+assignees: ""
 ---
 
-## Motivation & Context
+## Context & Motivation
+
 A clear and concise description of the problem or opportunity.
 
-## Proposed Implementation
-Detailed technical approach: architecture, schema migrations, services, API endpoints.
+## Proposed Solution / Technical Specification
+
+Detailed technical approach: architecture, schema migrations, services, API endpoints, or UI.
 
 ## Verification & Acceptance Criteria
+
 - [ ] TypeScript check passes (`npm run typecheck`)
-- [ ] Unit & integration tests pass (`npm test`)
+- [ ] Unit and integration tests pass (`npm test`)
 - [ ] Deterministic test assertions added
 
+## Red-Team / Edge Case Considerations
+
+Potential failure modes: API timeouts, missing bindings, cold starts, malformed inputs.
+
 ## Prior Art & Duplicate Check
-- [x] Confirmed no duplicate open or closed issues exist via `gh issue list`.
+
+- [ ] Confirmed no duplicate open or closed issues exist (`gh issue list --search "<keyword>" --state all`).

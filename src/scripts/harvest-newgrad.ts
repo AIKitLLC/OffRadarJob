@@ -6,7 +6,7 @@ import { execSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "05130ca1f0bdabbab4d08a5d75544e92";
+const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "6aba7bfe73cb96bea80233da0160bee3";
 
 function hashCode(str: string): number {
   let hash = 0;

@@ -127,3 +127,9 @@ Every agent working on this repository must apply the following lessons distille
    - Only record failed admin auth attempts when a request actually presents an invalid credential; never let unauthenticated anonymous traffic trigger admin lockouts.
    - Render admin UI entry points server-side only for authenticated admin sessions with `Cache-Control: private, no-store` and `Vary: Cookie` (no logged-out `/api/admin/session` probes).
 
+
+## Review doctrine
+
+Pull-request review follows the public ArcadeAttest review loop (https://github.com/arcade-red-team/arcade-attest, MIT License, Copyright (c) 2026 Tony Nguyen), pinned at commit `1ee3049faa6b3b6dfc5f5cf1cab5ad0d32006964`. The analyzer is arcade-agent (https://github.com/arcade-agent/arcade-agent, MIT License, Copyright (c) 2026 Duc Le), installed from the hash-locked `.github/arcade-agent/requirements.txt` (`arcade-agent[languages]==0.4.2`).
+
+The verdict is `pass`, `warn`, or `block`. Every claim must map to evidence: a test name, an artifact field, or a commit SHA. No LLM judge. Agents may open pull requests; they never merge. The owner merges. This repository does not run a blocking doctrine workflow and does not use ArcadeAttest's on-chain or EAS features.

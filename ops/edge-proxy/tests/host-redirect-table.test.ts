@@ -17,7 +17,7 @@ describe("host redirects", () => {
 
   it("answers 301 at the edge without calling any origin", async () => {
     const fetchImpl = vi.fn<typeof fetch>();
-    const proxy = new EdgeProxy(productionHostRoutes, undefined, undefined, fetchImpl, productionHostRedirects);
+    const proxy = new EdgeProxy(productionHostRoutes, undefined, undefined, fetchImpl, undefined, productionHostRedirects);
     const response = await proxy.handle(new Request("https://www.ai-kit.net/a/b?c=1", { method: "POST" }));
     expect(response.status).toBe(301);
     expect(response.headers.get("location")).toBe("https://ai-kit.net/a/b?c=1");

@@ -1342,7 +1342,7 @@ export function renderAdminDashboardHtml(): string {
 
     async function loadTelemetry() {
       try {
-        const res = await apiFetch('/api/stats');
+        const res = await apiFetch('/api/admin/stats');
         if (!res.ok) return;
         const data = await res.json();
 
