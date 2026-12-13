@@ -1,3 +1,5 @@
+import { EMAIL_ONLY_TARGET, isRoleBasedEmail } from "../quality/role-based-email.js";
+
 /**
  * Network-free apply URL policy. Used at ingest and again before every outbound
  * request, including each redirect hop.
@@ -65,6 +67,11 @@ export function isCloudflareEmailProtectionUrl(raw: string | null | undefined): 
  * - Decodes Cloudflare `/cdn-cgi/l/email-protection#...` URLs into `{ applyType: 'email', applyTarget: decodedEmail }`.
  * - Converts `mailto:...` URLs passed with `url`/`form` into `{ applyType: 'email', applyTarget: email }`.
  */
+function roleOrWithheld(email: string): { applyType: string; applyTarget: string } {
+  if (isRoleBasedEmail(email)) return { applyType: "email", applyTarget: email };
+  return { applyType: "email", applyTarget: EMAIL_ONLY_TARGET };
+}
+
 export function normalizeApplyTarget(
   applyType: string,
   applyTarget: string
@@ -72,15 +79,15 @@ export function normalizeApplyTarget(
   const trimmed = (applyTarget ?? "").trim();
   if (/^mailto:/i.test(trimmed)) {
     const mail = trimmed.replace(/^mailto:/i, "").split("?")[0]?.trim().toLowerCase() ?? "";
-    if (mail && mail.includes("@")) {
-      return { applyType: "email", applyTarget: mail };
-    }
+    if (mail && mail.includes("@")) return roleOrWithheld(mail);
   }
   if (isCloudflareEmailProtectionUrl(trimmed)) {
     const decoded = decodeCloudflareEmailProtection(trimmed);
-    if (decoded) {
-      return { applyType: "email", applyTarget: decoded };
-    }
+    if (decoded) return roleOrWithheld(decoded);
+    return { applyType: "email", applyTarget: EMAIL_ONLY_TARGET };
+  }
+  if (applyType === "email" && trimmed.includes("@") && !trimmed.includes("://")) {
+    return roleOrWithheld(trimmed.toLowerCase());
   }
   return { applyType, applyTarget: trimmed };
 }
@@ -155,7 +162,8 @@ export function isAcceptableApplyTarget(applyType: string, applyTarget: string):
   if (isCloudflareEmailProtectionUrl(applyTarget)) return false;
   if (applyType === "email") {
     const clean = applyTarget.trim();
-    return clean.includes("@") && !clean.startsWith("http://") && !clean.startsWith("https://");
+    if (clean === EMAIL_ONLY_TARGET) return true;
+    return isRoleBasedEmail(clean) && !clean.startsWith("http://") && !clean.startsWith("https://");
   }
   if (applyType === "discord" || applyType === "x_dm") return true;
   return validateApplyUrl(applyTarget).ok;

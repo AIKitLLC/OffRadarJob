@@ -183,10 +183,15 @@ describe("validateApplyUrl (ingest validation)", () => {
     const brokenCfJob: Job = {
       ...cfJob,
       id: "job_cf_broken",
+      title: "Broken Link Role",
       contentHash: "h_cf_broken",
       applyTarget: "https://alphavantage.co/cdn-cgi/l/email-protection#invalid",
     };
-    expect(await repo.upsert(brokenCfJob)).toBe(false);
+    expect(await repo.upsert(brokenCfJob)).toBe(true);
+    const withheld = await repo.findByContentHash("h_cf_broken");
+    expect(withheld?.applyType).toBe("email");
+    expect(withheld?.applyTarget).toBe("email-only");
+    expect(withheld?.applyTarget).not.toContain("cdn-cgi");
   });
 
   it.each([
