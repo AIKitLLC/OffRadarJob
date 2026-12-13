@@ -27,6 +27,10 @@ export class InMemoryD1Database implements ID1Database {
     this.tables.set("job_quality_decisions", new Map());
     this.tables.set("match_alerts", new Map());
     this.tables.set("quality_allowlist", new Map());
+    this.tables.set("score_methodology_versions", new Map());
+    this.tables.set("job_score_snapshots", new Map());
+    this.tables.set("company_score_snapshots", new Map());
+    this.tables.set("company_weekly_snapshots", new Map());
   }
 
   public prepare(query: string): ID1PreparedStatement {
@@ -372,6 +376,11 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
           );
         })
         .slice(0, limit || 20);
+      return { results: rows as T[], success: true };
+    }
+
+    if (q.includes("snapshot_job_load")) {
+      const rows = Array.from(this.db.tables.get("jobs")!.values()).filter((row) => String(row["status"] ?? "open") === "open");
       return { results: rows as T[], success: true };
     }
 
@@ -1247,6 +1256,80 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
         }
       }
       return { success: true, meta: { changes } };
+    }
+
+    if (q.includes("score_methodology_insert")) {
+      const [version, notes, createdAt] = this.boundValues;
+      const table = this.db.tables.get("score_methodology_versions")!;
+      if (!table.has(String(version))) {
+        table.set(String(version), { version: String(version), notes: String(notes), created_at: Number(createdAt) });
+      }
+      return { success: true, meta: { changes: 1 } };
+    }
+
+    if (q.includes("job_score_snapshot_insert")) {
+      const [jobId, snapshotDate, version, createdAt] = this.boundValues;
+      const table = this.db.tables.get("job_score_snapshots")!;
+      const key = `${jobId}|${snapshotDate}`;
+      if (!table.has(key)) {
+        table.set(key, {
+          job_id: String(jobId),
+          snapshot_date: String(snapshotDate),
+          score: null,
+          methodology_version: String(version),
+          created_at: Number(createdAt),
+        });
+      }
+      return { success: true, meta: { changes: 1 } };
+    }
+
+    if (q.includes("company_score_snapshot_insert")) {
+      const [companyId, snapshotDate, version, createdAt] = this.boundValues;
+      const table = this.db.tables.get("company_score_snapshots")!;
+      const key = `${companyId}|${snapshotDate}`;
+      if (!table.has(key)) {
+        table.set(key, {
+          company_id: String(companyId),
+          snapshot_date: String(snapshotDate),
+          score: null,
+          methodology_version: String(version),
+          created_at: Number(createdAt),
+        });
+      }
+      return { success: true, meta: { changes: 1 } };
+    }
+
+    if (q.includes("company_weekly_snapshot_insert")) {
+      const [companyId, weekStart, verified, fresh, deadShare, version, createdAt] = this.boundValues;
+      const table = this.db.tables.get("company_weekly_snapshots")!;
+      const key = `${companyId}|${weekStart}`;
+      if (!table.has(key)) {
+        table.set(key, {
+          company_id: String(companyId),
+          week_start: String(weekStart),
+          verified_open_roles: Number(verified),
+          new_in_7_days: Number(fresh),
+          dead_share_bps: Number(deadShare),
+          methodology_version: String(version),
+          created_at: Number(createdAt),
+        });
+      }
+      return { success: true, meta: { changes: 1 } };
+    }
+
+    if (q.includes("snapshot_retention_job") || q.includes("snapshot_retention_company") || q.includes("snapshot_retention_weekly")) {
+      const [cutoff] = this.boundValues;
+      const tableName = q.includes("snapshot_retention_job")
+        ? "job_score_snapshots"
+        : q.includes("snapshot_retention_company")
+          ? "company_score_snapshots"
+          : "company_weekly_snapshots";
+      const column = tableName === "company_weekly_snapshots" ? "week_start" : "snapshot_date";
+      const table = this.db.tables.get(tableName)!;
+      for (const [key, row] of table.entries()) {
+        if (String(row[column]) < String(cutoff)) table.delete(key);
+      }
+      return { success: true, meta: { changes: 1 } };
     }
 
     if (q.includes("apply_target_rewrite")) {
