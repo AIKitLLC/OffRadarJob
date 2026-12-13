@@ -157,6 +157,10 @@ export function isFailure(status: LinkStatus): boolean {
 }
 
 export const LINK_FAILURES_TO_CLOSE = 2;
+/** Two dead results must be at least this far apart before the job is hidden. */
+export const DEAD_CONFIRM_GAP_MS = 24 * 60 * 60 * 1000;
+/** Per-host cap inside one cron invocation, so one board cannot fill the batch. */
+export const DEFAULT_MAX_PER_HOST = 4;
 
 export interface LinkCheckBatchOptions {
   batchSize?: number;
@@ -165,6 +169,8 @@ export interface LinkCheckBatchOptions {
   maxSubrequests?: number;
   /** Do not re-check a job checked more recently than this. */
   minRecheckMs?: number;
+  /** Max checks for one host in this invocation. */
+  maxPerHost?: number;
   now?: number;
   timeoutMs?: number;
 }
@@ -176,6 +182,7 @@ export interface LinkCheckBatchSummary {
   unverifiable: number;
   closed: number;
   skippedForBudget: number;
+  skippedForHostLimit: number;
   subrequests: number;
 }
 
@@ -223,6 +230,18 @@ interface QueueRow {
   id: string;
   apply_target: string;
   link_fail_count: number | null;
+  link_status?: string | null;
+  link_checked_at?: number | null;
+  last_dead_at?: number | null;
+  status?: string | null;
+}
+
+function applyHost(target: string): string {
+  try {
+    return new URL(target).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -241,12 +260,15 @@ export async function runLinkCheckBatch(
   const concurrency = Math.max(1, Math.min(opts.concurrency ?? 4, 6));
   const maxSubrequests = Math.max(2, opts.maxSubrequests ?? 40);
   const minRecheckMs = opts.minRecheckMs ?? 20 * 60 * 60 * 1000;
+  const maxPerHost = Math.max(1, opts.maxPerHost ?? DEFAULT_MAX_PER_HOST);
 
   const res = await db
     .prepare(
-      `SELECT id, apply_target, link_fail_count FROM jobs
-       WHERE status = 'open' AND apply_type IN ('url', 'form')
+      `SELECT id, apply_target, link_fail_count, link_status, link_checked_at, last_dead_at, status FROM jobs
+       WHERE apply_type IN ('url', 'form')
+         AND COALESCE(link_status, '') != 'email_only'
          AND (link_checked_at IS NULL OR link_checked_at < ?)
+         AND (status = 'open' OR (status = 'closed' AND closed_reason = 'link_check'))
        ORDER BY ${LINK_CHECK_PRIORITY_SQL} ASC,
          CASE WHEN link_checked_at IS NULL THEN -first_seen_at ELSE link_checked_at END ASC,
          id ASC
@@ -256,8 +278,18 @@ export async function runLinkCheckBatch(
     .all<QueueRow>();
   const rows = res.results ?? [];
 
-  const summary: LinkCheckBatchSummary = { checked: 0, ok: 0, failed: 0, unverifiable: 0, closed: 0, skippedForBudget: 0, subrequests: 0 };
-  const updates: Array<{ id: string; status: LinkStatus; failCount: number; close: boolean; verified: boolean }> = [];
+  const summary: LinkCheckBatchSummary = {
+    checked: 0,
+    ok: 0,
+    failed: 0,
+    unverifiable: 0,
+    closed: 0,
+    skippedForBudget: 0,
+    skippedForHostLimit: 0,
+    subrequests: 0,
+  };
+  const hostCounts = new Map<string, number>();
+  const updates: Array<{ id: string; status: LinkStatus; failCount: number; close: boolean; reopen: boolean; verified: boolean; lastDeadAt: number | null }> = [];
   let spent = 0;
   let idx = 0;
   const allowSubrequest = () => {
@@ -269,10 +301,16 @@ export async function runLinkCheckBatch(
   const worker = async () => {
     while (idx < rows.length) {
       const row = rows[idx++]!;
+      const host = applyHost(row.apply_target);
+      if (host && (hostCounts.get(host) ?? 0) >= maxPerHost) {
+        summary.skippedForHostLimit++;
+        continue;
+      }
       if (spent + 2 > maxSubrequests) {
         summary.skippedForBudget++;
         continue;
       }
+      if (host) hostCounts.set(host, (hostCounts.get(host) ?? 0) + 1);
       const result = await checkApplyLink(row.apply_target, fetchFn, {
         timeoutMs: opts.timeoutMs ?? 8000,
         allowSubrequest,
@@ -284,18 +322,26 @@ export async function runLinkCheckBatch(
       summary.subrequests += result.subrequests;
       summary.checked++;
       const prev = Number(row.link_fail_count ?? 0);
+      const checkedAt = row.link_checked_at == null ? null : Number(row.link_checked_at);
+      const storedAnchor = row.last_dead_at == null ? null : Number(row.last_dead_at);
+      const deadAnchor = storedAnchor ?? (row.link_status === "dead" ? checkedAt : null);
       if (result.status === "ok") {
         summary.ok++;
-        updates.push({ id: row.id, status: "ok", failCount: 0, close: false, verified: true });
+        updates.push({ id: row.id, status: "ok", failCount: 0, close: false, reopen: row.status === "closed", verified: true, lastDeadAt: null });
+      } else if (result.status === "dead") {
+        summary.failed++;
+        const gapOk = deadAnchor != null && now - deadAnchor >= DEAD_CONFIRM_GAP_MS;
+        const failCount = gapOk ? prev + 1 : deadAnchor == null ? 1 : prev;
+        const close = gapOk && failCount >= LINK_FAILURES_TO_CLOSE;
+        if (close) summary.closed++;
+        const lastDeadAt = deadAnchor == null || gapOk ? now : deadAnchor;
+        updates.push({ id: row.id, status: "dead", failCount, close, reopen: false, verified: true, lastDeadAt });
       } else if (!isFailure(result.status)) {
         summary.unverifiable++;
-        updates.push({ id: row.id, status: result.status, failCount: prev, close: false, verified: false });
+        updates.push({ id: row.id, status: result.status, failCount: prev, close: false, reopen: false, verified: true, lastDeadAt: deadAnchor });
       } else {
         summary.failed++;
-        const failCount = prev + 1;
-        const close = failCount >= LINK_FAILURES_TO_CLOSE;
-        if (close) summary.closed++;
-        updates.push({ id: row.id, status: result.status, failCount, close, verified: false });
+        updates.push({ id: row.id, status: result.status, failCount: 0, close: false, reopen: false, verified: true, lastDeadAt: null });
       }
     }
   };
@@ -306,11 +352,24 @@ export async function runLinkCheckBatch(
       .prepare(
         `UPDATE jobs SET link_status = ?, link_fail_count = ?, link_checked_at = ?,
            last_verified_at = CASE WHEN ? = 1 THEN ? ELSE last_verified_at END,
-           status = CASE WHEN ? = 1 THEN 'closed' ELSE status END,
-           closed_reason = CASE WHEN ? = 1 THEN 'link_check' ELSE closed_reason END
+           status = CASE WHEN ? = 1 THEN 'closed' WHEN ? = 1 THEN 'open' ELSE status END,
+           closed_reason = CASE WHEN ? = 1 THEN 'link_check' WHEN ? = 1 THEN NULL ELSE closed_reason END,
+           last_dead_at = ?
          WHERE id = ?`
       )
-      .bind(u.status, u.failCount, now, u.verified ? 1 : 0, now, u.close ? 1 : 0, u.close ? 1 : 0, u.id)
+      .bind(
+        u.status,
+        u.failCount,
+        now,
+        u.verified ? 1 : 0,
+        now,
+        u.close ? 1 : 0,
+        u.reopen ? 1 : 0,
+        u.close ? 1 : 0,
+        u.reopen ? 1 : 0,
+        u.lastDeadAt,
+        u.id
+      )
   );
   if (stmts.length > 0) {
     if (db.batch) await db.batch(stmts);
