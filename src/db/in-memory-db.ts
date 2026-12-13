@@ -342,6 +342,23 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
       return { results: rows as T[], success: true };
     }
 
+    if (q.includes("posting_dedup_company")) {
+      const companyId = String(this.boundValues[0]);
+      const rows = Array.from(this.db.tables.get("jobs")!.values()).filter((row) => {
+        const status = String(row["status"] ?? "open");
+        return row["company_id"] === companyId && (status === "open" || status === "duplicate");
+      });
+      return { results: rows as T[], success: true };
+    }
+
+    if (q.includes("posting_dedup_load")) {
+      const rows = Array.from(this.db.tables.get("jobs")!.values()).filter((row) => {
+        const status = String(row["status"] ?? "open");
+        return status === "open" || status === "duplicate";
+      });
+      return { results: rows as T[], success: true };
+    }
+
     if (q.includes("FROM jobs")) {
       let rows = Array.from(this.db.tables.get("jobs")!.values());
       if (sourcePolicyApplied(q)) rows = rows.filter(visibleJob);
@@ -1194,6 +1211,56 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
           existing["status"] = "closed";
           existing["closed_reason"] = "link_check";
         }
+      }
+      return { success: true, meta: { changes: existing ? 1 : 0 } };
+    }
+
+    if (q.includes("posting_dedup_touch")) {
+      const [lastSeenAt, , locationsJson, postingKey, conflict, id] = this.boundValues;
+      const existing = this.db.tables.get("jobs")!.get(String(id));
+      if (existing) {
+        if (Number(existing["last_seen_at"] ?? 0) < Number(lastSeenAt)) existing["last_seen_at"] = Number(lastSeenAt);
+        existing["locations_json"] = String(locationsJson);
+        existing["posting_key"] = String(postingKey);
+        existing["apply_url_conflict"] = Number(conflict);
+      }
+      return { success: true, meta: { changes: existing ? 1 : 0 } };
+    }
+
+    if (q.includes("posting_dedup_stamp")) {
+      const [postingKey, locationsJson, conflict, id] = this.boundValues;
+      const existing = this.db.tables.get("jobs")!.get(String(id));
+      if (existing) {
+        existing["posting_key"] = String(postingKey);
+        existing["locations_json"] = String(locationsJson);
+        existing["canonical_job_id"] = null;
+        existing["apply_url_conflict"] = Number(conflict);
+      }
+      return { success: true, meta: { changes: existing ? 1 : 0 } };
+    }
+
+    if (q.includes("posting_dedup_canonical")) {
+      const [postingKey, locationsJson, conflict, id] = this.boundValues;
+      const existing = this.db.tables.get("jobs")!.get(String(id));
+      if (existing && (existing["status"] === "open" || existing["status"] === "duplicate")) {
+        if (existing["status"] === "duplicate") existing["closed_reason"] = null;
+        existing["status"] = "open";
+        existing["posting_key"] = String(postingKey);
+        existing["locations_json"] = String(locationsJson);
+        existing["canonical_job_id"] = null;
+        existing["apply_url_conflict"] = Number(conflict);
+      }
+      return { success: true, meta: { changes: existing ? 1 : 0 } };
+    }
+
+    if (q.includes("posting_dedup_mark")) {
+      const [canonicalId, postingKey, id] = this.boundValues;
+      const existing = this.db.tables.get("jobs")!.get(String(id));
+      if (existing && existing["status"] !== "closed") {
+        existing["status"] = "duplicate";
+        existing["canonical_job_id"] = String(canonicalId);
+        existing["posting_key"] = String(postingKey);
+        existing["apply_url_conflict"] = 0;
       }
       return { success: true, meta: { changes: existing ? 1 : 0 } };
     }
