@@ -22,7 +22,9 @@ applies to every directory pipeline fetch and redirect, with at most one
 redirect, two career candidates, and existing response-size limits.
 A company or career page already owned by another company is not overwritten.
 The reserved source cannot be selected by admin single/batch tasks or the
-synchronous pipeline; discovery must match the current pinned D1 claim and trace.
+synchronous pipeline; every directory queue message validates its complete schema
+and current pinned claim. Hunt/extract enforce persisted employer and career-page
+ownership before outbound fetch.
 Directory-only profiles are excluded from generic bulk/weekly/cohort selection;
 independently discovered employers and existing jobs remain intact.
 
@@ -32,6 +34,8 @@ D1 statement attempts (including batch entries), 40 external fetches (10 × 2
 career targets × 2 HTTP hops), and does not invoke immediate AI matching.
 The existing scheduled matcher still considers published jobs. This is an
 incremental source budget, not a bound on mixed legacy work in the same invocation.
+Activation requires Workers Paid (D1 per-invocation query limit 1000 vs 50 Free);
+verify the account plan and aggregate invocation limits before enabling.
 Retries or a large existing dedup cohort can reach the D1 cap; queue retries
 remain bounded by the existing binding configuration. A page rejected for size
 requires review before activation. No production CPU/heap/usage data is claimed.

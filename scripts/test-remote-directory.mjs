@@ -19,7 +19,7 @@ registerHooks({
 
 const { verifyDirectorySnapshot, parseDirectoryTsv } = await import("../src/seeds/remote-directory-snapshot.ts");
 const { stageRemoteDirectory } = await import("../src/seeds/remote-directory-stage.ts");
-const { runRemoteDirectory, hasDirectoryClaim } = await import("../src/seeds/remote-directory-runner.ts");
+const { runRemoteDirectory, hasDirectoryClaim, lookupDirectoryClaim } = await import("../src/seeds/remote-directory-runner.ts");
 const { directoryTsv, directoryManifest } = await import("../src/seeds/remote-directory-data.ts");
 const bytes = readFileSync(new URL("../vendor/jobs-offline-api/canonical.tsv", import.meta.url));
 const manifest = JSON.parse(readFileSync(new URL("../vendor/jobs-offline-api/manifest.json", import.meta.url), "utf8"));
@@ -186,6 +186,9 @@ test("only a currently claimed pinned URL and trace can enter discovery", async 
   const env = {DB:adapter,REMOTE_DIRECTORY_ENABLED:"true",DISCOVERY_QUEUE:{send:async message=>{sent.push(message);}}};
   await runRemoteDirectory(env,now);
   assert.equal(await hasDirectoryClaim(adapter,sent[0]),true);
+  const downstream = await lookupDirectoryClaim(adapter,sent[0].traceId);
+  assert.ok(downstream && downstream.raw_url === sent[0].sourceUrl && downstream.host_hint);
+  assert.equal(await lookupDirectoryClaim(adapter,"remote_directory:0:forged"),null);
   for (const forged of [
     {...sent[0],sourceUrl:"https://example.org/jobs"},
     {...sent[0],traceId:"remote_directory:forged"},

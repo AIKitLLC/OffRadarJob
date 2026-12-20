@@ -38,6 +38,10 @@ import {
   ProfileMessage,
   HuntMessage,
   ExtractMessage,
+  DiscoveryMessageSchema,
+  ProfileMessageSchema,
+  HuntMessageSchema,
+  ExtractMessageSchema,
 } from "./types/queues.js";
 import {
   CrawlTaskStatus,
@@ -51,7 +55,7 @@ import {
   TARGET_GROUPS,
 } from "./types/domain.js";
 import { CURATED_SEEDS } from "./seeds/seed-catalogue.js";
-import { REMOTE_DIRECTORY_CRON, hasDirectoryClaim, runRemoteDirectory } from "./seeds/remote-directory-runner.js";
+import { REMOTE_DIRECTORY_CRON, hasDirectoryClaim, lookupDirectoryClaim, runRemoteDirectory } from "./seeds/remote-directory-runner.js";
 import { PublicSourceManager } from "./harvesters/public-source-harvester.js";
 import { NewGradHarvester } from "./harvesters/newgrad-harvester.js";
 import { SmbHarvester, SMB_CATALOGUE } from "./harvesters/smb-harvester.js";
@@ -3596,12 +3600,33 @@ export default {
           const validStage = (msgType === "DISCOVER_SEED" && body.source === "remote_directory") ||
             (msgType === "PROFILE_COMPANY" && body.discoverySource === "remote_directory" && typeof body.directoryUrlHint === "string") ||
             ((msgType === "HUNT_CAREERS" || msgType === "EXTRACT_JOBS") && typeof body.directoryHost === "string" && body.directoryHost.length > 0);
-          if (!validStage || typeof body.traceId !== "string" || !body.traceId.startsWith("remote_directory:")) {
+          const schema = msgType === "DISCOVER_SEED" ? DiscoveryMessageSchema
+            : msgType === "PROFILE_COMPANY" ? ProfileMessageSchema
+            : msgType === "HUNT_CAREERS" ? HuntMessageSchema
+            : msgType === "EXTRACT_JOBS" ? ExtractMessageSchema : undefined;
+          if (!validStage || !schema?.safeParse(body).success || typeof body.traceId !== "string" || !body.traceId.startsWith("remote_directory:")) {
             msg.ack(); continue;
           }
           // Separate source budget; normal messages retain the legacy pipeline.
           if (directoryMessages >= 10 || directoryBudget.remaining() === 0) { msg.retry(); continue; }
           directoryMessages++;
+          if (msgType !== "DISCOVER_SEED") {
+            const claim = await lookupDirectoryClaim(directoryBudget.db, body.traceId);
+            if (!claim) { msg.ack(); continue; }
+            if (msgType === "PROFILE_COMPANY") {
+              if (body.domain !== claim.host_hint || body.directoryUrlHint !== claim.raw_url) { msg.ack(); continue; }
+            } else {
+              if (body.directoryHost !== claim.host_hint || (msgType === "HUNT_CAREERS" && body.domain !== claim.host_hint)) {
+                msg.ack(); continue;
+              }
+              const company = await directoryOrchestrator.companyRepo.findByDomain(claim.host_hint);
+              if (!company || company.id !== body.companyId) { msg.ack(); continue; }
+              if (msgType === "EXTRACT_JOBS") {
+                const page = await directoryOrchestrator.careerPageRepo.findByUrl(String(body.careerPageUrl));
+                if (!page || page.id !== body.careerPageId || page.companyId !== company.id) { msg.ack(); continue; }
+              }
+            }
+          }
         }
         const orchestrator = isDirectory ? directoryOrchestrator : regularOrchestrator;
 

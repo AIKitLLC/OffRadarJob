@@ -89,10 +89,16 @@ describe("directory invocation limits and isolation", () => {
     const send = vi.fn(async (_message: unknown) => {});
     const fetch = vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response("",{status:404}));
     try {
-      const msg = { id:"forged", body:{ type:"EXTRACT_JOBS", traceId:"remote_directory:forged", directoryHost:"" }, ack:vi.fn(), retry:vi.fn() };
-      await worker.queue({queue:"job-extract-queue",messages:[msg]}, { DB:new InMemoryD1Database(), REMOTE_DIRECTORY_ENABLED:"true", EXTRACT_QUEUE:{send} });
-      expect(msg.ack).toHaveBeenCalledOnce();
-      expect(msg.retry).not.toHaveBeenCalled();
+      const malformed = [
+        { type:"EXTRACT_JOBS", traceId:"remote_directory:forged", directoryHost:"" },
+        { type:"PROFILE_COMPANY", traceId:"remote_directory:forged", discoverySource:"remote_directory",
+          directoryUrlHint:"https://example.org/careers", originUrl:"https://other.example/", timestamp:1, retryCount:0 },
+        { type:"EXTRACT_JOBS", traceId:"remote_directory:forged", directoryHost:"example.org",
+          careerPageUrl:"https://example.org/jobs", pageType:"internal_page", timestamp:1, retryCount:0 },
+      ];
+      const messages = malformed.map((body,i)=>({id:String(i),body,ack:vi.fn(),retry:vi.fn()}));
+      await worker.queue({queue:"job-extract-queue",messages}, { DB:new InMemoryD1Database(), REMOTE_DIRECTORY_ENABLED:"true", EXTRACT_QUEUE:{send} });
+      expect(messages.every(m=>m.ack.mock.calls.length===1&&!m.retry.mock.calls.length)).toBe(true);
       expect(fetch).not.toHaveBeenCalled();
     } finally { fetch.mockRestore(); }
   });
@@ -108,8 +114,43 @@ it("defers directory queue work past ten messages per invocation", async () => {
         timestamp:1,retryCount:0},
       ack:vi.fn(),retry:vi.fn(),
     }));
-    await worker.queue({queue:"job-extract-queue",messages},{DB:new InMemoryD1Database(),REMOTE_DIRECTORY_ENABLED:"true"});
+    const db = new InMemoryD1Database();
+    db.tables.get("companies")!.set("company",{id:"company",domain:"example.org",name:"Example",website_url:"https://example.org"});
+    db.tables.get("career_pages")!.set("page",{id:"page",company_id:"company",url:"https://example.org/jobs",page_type:"internal_page"});
+    const prepare = db.prepare.bind(db);
+    vi.spyOn(db,"prepare").mockImplementation(sql=>{
+      const statement = prepare(sql);
+      if (sql.includes("FROM remote_directory_rows r JOIN")) {
+        vi.spyOn(statement,"first").mockResolvedValue({seed_key:"seed",raw_url:"https://example.org/jobs",host_hint:"example.org",last_dispatch_attempt_at:1});
+      }
+      return statement;
+    });
+    messages.forEach(m=>{m.body.traceId="remote_directory:0:seed";});
+    await worker.queue({queue:"job-extract-queue",messages},{DB:db,REMOTE_DIRECTORY_ENABLED:"true"});
     expect(fetch).toHaveBeenCalledTimes(10);
     expect(messages.slice(10).every(m=>m.retry.mock.calls.length===1&&!m.ack.mock.calls.length)).toBe(true);
+  } finally { fetch.mockRestore(); }
+});
+
+it("rejects claimed downstream messages with mismatched company or career ownership before fetch", async () => {
+  const fetch = vi.spyOn(globalThis,"fetch").mockImplementation(async () => new Response("",{status:404}));
+  try {
+    const db = new InMemoryD1Database();
+    db.tables.get("companies")!.set("company",{id:"company",domain:"example.org",name:"Example",website_url:"https://example.org"});
+    db.tables.get("career_pages")!.set("page",{id:"page",company_id:"other-company",url:"https://example.org/jobs",page_type:"internal_page"});
+    const prepare = db.prepare.bind(db);
+    vi.spyOn(db,"prepare").mockImplementation(sql=>{
+      const statement = prepare(sql);
+      if (sql.includes("FROM remote_directory_rows r JOIN")) {
+        vi.spyOn(statement,"first").mockResolvedValue({seed_key:"seed",raw_url:"https://example.org/jobs",host_hint:"example.org",last_dispatch_attempt_at:1});
+      }
+      return statement;
+    });
+    const body={type:"EXTRACT_JOBS",traceId:"remote_directory:0:seed",directoryHost:"example.org",
+      companyId:"company",careerPageId:"page",careerPageUrl:"https://example.org/jobs",pageType:"internal_page",timestamp:1,retryCount:0};
+    const messages=[body,{...body,companyId:"forged"}].map((b,i)=>({id:String(i),body:b,ack:vi.fn(),retry:vi.fn()}));
+    await worker.queue({queue:"job-extract-queue",messages},{DB:db,REMOTE_DIRECTORY_ENABLED:"true"});
+    expect(messages.every(m=>m.ack.mock.calls.length===1&&!m.retry.mock.calls.length)).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
   } finally { fetch.mockRestore(); }
 });

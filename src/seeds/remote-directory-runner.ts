@@ -18,17 +18,33 @@ interface DirectoryEnv {
   DISCOVERY_QUEUE?: { send(message: unknown): Promise<void> };
 }
 
-/** Reject forged/stale discovery work before it can leave the pinned catalogue. */
+interface DirectoryClaim {
+  seed_key: string;
+  raw_url: string;
+  host_hint: string;
+  last_dispatch_attempt_at: number;
+}
+
+/** A downstream trace is valid only for a still-current claim in the pinned catalogue. */
+export async function lookupDirectoryClaim(db: ID1Database, traceId: string): Promise<DirectoryClaim | null> {
+  const match = /^remote_directory:(\d+):(.+)$/.exec(traceId);
+  if (!match?.[1] || !match[2]) return null;
+  const dayStart = Number(match[1]);
+  if (!Number.isSafeInteger(dayStart) || dayStart < 0 || dayStart % DAY !== 0) return null;
+  if (traceId !== "remote_directory:" + dayStart + ":" + match[2]) return null;
+  return db.prepare(`
+    SELECT r.seed_key, r.raw_url, r.host_hint, s.last_dispatch_attempt_at
+      FROM remote_directory_rows r JOIN remote_directory_seed_state s ON s.seed_key = r.seed_key
+    WHERE r.snapshot_id = ? AND r.table_name = 'remote_companies'
+      AND r.review_state = 'pending' AND r.seed_key = ?
+      AND s.last_dispatch_attempt_at >= ? AND s.last_dispatch_attempt_at < ?
+  `).bind(VERSION + ":" + SHA256, match[2], dayStart, dayStart + DAY).first<DirectoryClaim>();
+}
+
 export async function hasDirectoryClaim(db: ID1Database, message: DiscoveryMessage): Promise<boolean> {
   if (message.source !== "remote_directory" || !Number.isSafeInteger(message.timestamp)) return false;
-  const row = await db.prepare(`
-    SELECT r.seed_key FROM remote_directory_rows r
-      JOIN remote_directory_seed_state s ON s.seed_key = r.seed_key
-    WHERE r.snapshot_id = ? AND r.table_name = 'remote_companies'
-      AND r.review_state = 'pending' AND r.raw_url = ?
-      AND s.last_dispatch_attempt_at = ?
-  `).bind(VERSION + ":" + SHA256, message.sourceUrl, message.timestamp).first<{ seed_key: string }>();
-  return Boolean(row && message.traceId === "remote_directory:" + (Math.floor(message.timestamp / DAY) * DAY) + ":" + row.seed_key);
+  const row = await lookupDirectoryClaim(db, message.traceId);
+  return Boolean(row && message.sourceUrl === row.raw_url && message.timestamp === row.last_dispatch_attempt_at);
 }
 
 export async function runRemoteDirectory(env: DirectoryEnv, now: number) {
