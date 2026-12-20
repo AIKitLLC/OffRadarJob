@@ -27,3 +27,11 @@ description = "Old DEFAULT_ADMIN_TOKEN value was replaced with REDACTED in all h
 targetRules = ["offradar-admin-token"]
 regexTarget = "match"
 regexes = ['''["']REDACTED["']''']
+
+[[allowlists]]
+description = "Public awesome-remote-job upstream Git commit d7c1d77, verified via github.com/lukasz-madon/awesome-remote-job/commit/d7c1d773841358f72212c4c1a123adff6af56c78; not a Sourcegraph credential"
+targetRules = ["sourcegraph-access-token"]
+regexTarget = "secret"
+regexes = ['''^d7c1d773841358f72212c4c1a123adff6af56c78$''']
+paths = ['''^scripts/test-remote-directory\.mjs$''', '''^src/seeds/remote-directory-data\.ts$''']
+condition = "AND"
