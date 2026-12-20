@@ -21,6 +21,20 @@ boards are never automatically dispatched. Employer-host-only HTTPS policy
 applies to every directory pipeline fetch and redirect, with at most one
 redirect, two career candidates, and existing response-size limits.
 A company or career page already owned by another company is not overwritten.
+The reserved source cannot be selected by admin single/batch tasks or the
+synchronous pipeline; discovery must match the current pinned D1 claim and trace.
+Directory-only profiles are excluded from generic bulk/weekly/cohort selection;
+independently discovered employers and existing jobs remain intact.
+
+Extraction fails closed before writes for pages with over 20 recognized jobs.
+Directory queue handling processes at most 10 messages per invocation, 500
+D1 statement attempts (including batch entries), 40 external fetches (10 × 2
+career targets × 2 HTTP hops), and does not invoke immediate AI matching.
+The existing scheduled matcher still considers published jobs. This is an
+incremental source budget, not a bound on mixed legacy work in the same invocation.
+Retries or a large existing dedup cohort can reach the D1 cap; queue retries
+remain bounded by the existing binding configuration. A page rejected for size
+requires review before activation. No production CPU/heap/usage data is claimed.
 
 At most 10 new discovery claims per UTC day, atomically across isolates.
 The seven-day cooldown and lease are based on dispatch attempts, not verified
@@ -34,8 +48,8 @@ for a future verified-outcome integration, not populated by the importer.
 
 Monitor [RemoteDirectory] claimed/sent/failed and normal queue/DLQ metrics.
 Rollback by disabling the flag via CI; queued directory messages are acked
-without new work. Already-running messages may finish; previously verified
-companies/jobs remain in the normal pipeline. Keep additive tables for audit,
+without new work. Already-running messages may finish; previously published jobs remain visible.
+Directory-only companies stay outside generic bulk/weekly/cohort dispatch. Keep additive tables for audit,
 do not delete discovered jobs. No live D1/crawl validation is claimed here.
 
 ## Reproducible update and tests

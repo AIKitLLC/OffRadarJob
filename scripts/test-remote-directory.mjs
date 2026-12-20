@@ -19,7 +19,7 @@ registerHooks({
 
 const { verifyDirectorySnapshot, parseDirectoryTsv } = await import("../src/seeds/remote-directory-snapshot.ts");
 const { stageRemoteDirectory } = await import("../src/seeds/remote-directory-stage.ts");
-const { runRemoteDirectory } = await import("../src/seeds/remote-directory-runner.ts");
+const { runRemoteDirectory, hasDirectoryClaim } = await import("../src/seeds/remote-directory-runner.ts");
 const { directoryTsv, directoryManifest } = await import("../src/seeds/remote-directory-data.ts");
 const bytes = readFileSync(new URL("../vendor/jobs-offline-api/canonical.tsv", import.meta.url));
 const manifest = JSON.parse(readFileSync(new URL("../vendor/jobs-offline-api/manifest.json", import.meta.url), "utf8"));
@@ -108,7 +108,8 @@ function sqliteAdapter(db) {
       return {
         sql, args,
         async first() { return db.prepare(sql).get(...args) ?? null; },
-        async all() { return { success: true, results: db.prepare(sql).all(...args) }; }
+        async all() { return { success: true, results: db.prepare(sql).all(...args) }; },
+        async run() { db.prepare(sql).run(...args); return {success:true}; }
       };
     } }; },
     async batch(statements) {
@@ -174,5 +175,35 @@ test("bounded refresh rotates every eligible seed without starving later ordinal
   assert.equal(eligible, 220);
   assert.equal(new Set(sent.slice(0, eligible).map(m => m.sourceUrl)).size, eligible);
   assert.equal(new Set(sent.slice(eligible).map(m => m.sourceUrl)).size, eligible);
+  db.close();
+});
+
+test("only a currently claimed pinned URL and trace can enter discovery", async () => {
+  const db = createDirectoryDb();
+  const adapter = sqliteAdapter(db);
+  const sent = [];
+  const now = Date.UTC(2026, 11, 20, 4, 5);
+  const env = {DB:adapter,REMOTE_DIRECTORY_ENABLED:"true",DISCOVERY_QUEUE:{send:async message=>{sent.push(message);}}};
+  await runRemoteDirectory(env,now);
+  assert.equal(await hasDirectoryClaim(adapter,sent[0]),true);
+  for (const forged of [
+    {...sent[0],sourceUrl:"https://example.org/jobs"},
+    {...sent[0],traceId:"remote_directory:forged"},
+    {...sent[0],timestamp:now-1},
+  ]) assert.equal(await hasDirectoryClaim(adapter,forged),false);
+  db.close();
+});
+
+test("D1 invocation budget counts atomic batch statements and refuses an oversized batch before writes", async () => {
+  const { statementBudget } = await import("../src/db/statement-budget.ts");
+  const db = createDirectoryDb();
+  const budget = statementBudget(sqliteAdapter(db), 2);
+  const a = budget.db.prepare("INSERT INTO companies VALUES (?)").bind("a");
+  const b = budget.db.prepare("INSERT INTO companies VALUES (?)").bind("b");
+  await budget.db.batch([a,b]);
+  assert.equal(budget.remaining(),0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM companies").get().n,2);
+  await assert.rejects(budget.db.batch([budget.db.prepare("INSERT INTO companies VALUES (?)").bind("c")]),/budget exhausted/);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM companies").get().n,2);
   db.close();
 });

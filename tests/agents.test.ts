@@ -270,6 +270,24 @@ describe("Decoupled Agent Pipeline Suite", () => {
       expect((await careerPageRepo.findByUrl(seed.sourceUrl))?.lastCheckedAt).toBe(123);
     });
 
+    it("fails closed before writing when a directory page has more than twenty jobs", async () => {
+      const html = Array.from({length: 250}, (_, i) =>
+        `<section><h2>Senior Software Engineer ${i}</h2><a href="/jobs/${i}">Apply now</a></section>`).join("");
+      globalThis.fetch = vi.fn(async () => new Response(html, {status: 200}));
+      const write = vi.spyOn(jobRepo, "upsert");
+      const result = await new JobExtractorAgent(jobRepo, logRepo).process({
+        type: "EXTRACT_JOBS", traceId: seed.traceId, companyId: "remote_company",
+        careerPageId: "page", careerPageUrl: seed.sourceUrl, pageType: "internal_page",
+        directoryHost: "tinysaas.dev", timestamp: 1, retryCount: 0,
+      });
+      expect(result.ok).toBe(false);
+      expect(write).not.toHaveBeenCalled();
+    });
+
+    it("rejects direct synchronous processing of the reserved directory source", async () => {
+      await expect(new PipelineOrchestrator(db).processSeedAsync(seed.sourceUrl, "remote_directory")).rejects.toThrow(/reserved/i);
+    });
+
     it("blocks cross-employer redirects at extraction as well", async () => {
       const fetchMock = vi.fn(async () => new Response(null, {status: 301, headers: { location: "https://other-employer.example/jobs" }}));
       globalThis.fetch = fetchMock;

@@ -1,6 +1,7 @@
 import { renderDashboardHtml, type PublicDashboardStats } from "./ui/dashboard.js";
 import { renderAdminDashboardHtml, renderAdminLoginHtml } from "./ui/admin-dashboard.js";
 import { ID1Database } from "./db/types.js";
+import { statementBudget } from "./db/statement-budget.js";
 import {
   CompanyRepository,
   CareerPageRepository,
@@ -50,7 +51,7 @@ import {
   TARGET_GROUPS,
 } from "./types/domain.js";
 import { CURATED_SEEDS } from "./seeds/seed-catalogue.js";
-import { REMOTE_DIRECTORY_CRON, runRemoteDirectory } from "./seeds/remote-directory-runner.js";
+import { REMOTE_DIRECTORY_CRON, hasDirectoryClaim, runRemoteDirectory } from "./seeds/remote-directory-runner.js";
 import { PublicSourceManager } from "./harvesters/public-source-harvester.js";
 import { NewGradHarvester } from "./harvesters/newgrad-harvester.js";
 import { SmbHarvester, SMB_CATALOGUE } from "./harvesters/smb-harvester.js";
@@ -2502,6 +2503,7 @@ export default {
       }
       try {
         const body = (await request.json()) as { url?: string; source?: string };
+        if (body.source === "remote_directory") return Response.json({ error: "Reserved directory source" }, { status: 400 });
         if (!body.url) {
           return Response.json({ error: "Missing 'url'" }, { status: 400 });
         }
@@ -2549,6 +2551,7 @@ export default {
       }
       try {
         const body = (await request.json()) as { urls?: string[]; source?: string };
+        if (body.source === "remote_directory") return Response.json({ error: "Reserved directory source" }, { status: 400 });
         if (!body.urls || !Array.isArray(body.urls) || body.urls.length === 0) {
           return Response.json({ error: "Missing or invalid 'urls' array" }, { status: 400 });
         }
@@ -2748,7 +2751,7 @@ export default {
         const body = (await request.json().catch(() => ({}))) as { limit?: number };
         const limit = Math.min(Math.max(body.limit ?? 200, 1), 500);
 
-        const allCompanies = await companyRepo.list(limit);
+        const allCompanies = await companyRepo.list(limit, undefined, true);
         const orchestrator = new PipelineOrchestrator(env.DB);
         const taskIds: string[] = [];
 
@@ -2816,7 +2819,7 @@ export default {
         const body = (await request.json().catch(() => ({}))) as { limit?: number };
         const limit = Math.min(Math.max(body.limit ?? 250, 10), 1000);
 
-        const allCompanies = await companyRepo.list(limit);
+        const allCompanies = await companyRepo.list(limit, undefined, true);
         const taskIds: string[] = [];
 
         for (const comp of allCompanies) {
@@ -3576,17 +3579,36 @@ export default {
     },
     env: Env
   ): Promise<void> {
-    const orchestrator = new PipelineOrchestrator(env.DB);
+    const regularOrchestrator = new PipelineOrchestrator(env.DB);
+    const directoryBudget = statementBudget(env.DB, 500);
+    const directoryOrchestrator = new PipelineOrchestrator(directoryBudget.db);
+    let directoryMessages = 0;
 
     for (const msg of batch.messages) {
       try {
         const body = msg.body as Record<string, unknown>;
         const msgType = body["type"] as string;
+        const isDirectory = body.source === "remote_directory" ||
+          body.discoverySource === "remote_directory" || body.directoryHost !== undefined ||
+          (typeof body.traceId === "string" && body.traceId.startsWith("remote_directory:"));
+        if (isDirectory) {
+          if (env.REMOTE_DIRECTORY_ENABLED !== "true") { msg.ack(); continue; }
+          const validStage = (msgType === "DISCOVER_SEED" && body.source === "remote_directory") ||
+            (msgType === "PROFILE_COMPANY" && body.discoverySource === "remote_directory" && typeof body.directoryUrlHint === "string") ||
+            ((msgType === "HUNT_CAREERS" || msgType === "EXTRACT_JOBS") && typeof body.directoryHost === "string" && body.directoryHost.length > 0);
+          if (!validStage || typeof body.traceId !== "string" || !body.traceId.startsWith("remote_directory:")) {
+            msg.ack(); continue;
+          }
+          // Separate source budget; normal messages retain the legacy pipeline.
+          if (directoryMessages >= 10 || directoryBudget.remaining() === 0) { msg.retry(); continue; }
+          directoryMessages++;
+        }
+        const orchestrator = isDirectory ? directoryOrchestrator : regularOrchestrator;
 
         switch (msgType) {
           case "DISCOVER_SEED": {
             const discMsg = body as unknown as DiscoveryMessage;
-            if (discMsg.source === "remote_directory" && env.REMOTE_DIRECTORY_ENABLED !== "true") { msg.ack(); break; }
+            if (isDirectory && !(await hasDirectoryClaim(directoryBudget.db, discMsg))) { msg.ack(); break; }
             const res = await orchestrator.discoveryAgent.process(discMsg);
             if (discMsg.source === "remote_directory" && (!res.ok || !env.PROFILE_QUEUE)) { msg.retry(); break; }
             if (res.ok && res.value.length > 0 && env.PROFILE_QUEUE) {
@@ -3600,7 +3622,6 @@ export default {
 
           case "PROFILE_COMPANY": {
             const profMsg = body as unknown as ProfileMessage;
-            if (profMsg.discoverySource === "remote_directory" && env.REMOTE_DIRECTORY_ENABLED !== "true") { msg.ack(); break; }
             const res = await orchestrator.profilerAgent.process(profMsg);
             if (profMsg.discoverySource === "remote_directory" && (!res.ok || !env.HUNT_QUEUE)) { msg.retry(); break; }
             if (res.ok && env.HUNT_QUEUE) {
@@ -3612,7 +3633,6 @@ export default {
 
           case "HUNT_CAREERS": {
             const huntMsg = body as unknown as HuntMessage;
-            if (huntMsg.directoryHost && env.REMOTE_DIRECTORY_ENABLED !== "true") { msg.ack(); break; }
             const res = await orchestrator.hunterAgent.process(huntMsg);
             if (huntMsg.directoryHost && (!res.ok || !env.EXTRACT_QUEUE)) { msg.retry(); break; }
             if (res.ok && env.EXTRACT_QUEUE) {
@@ -3626,9 +3646,14 @@ export default {
 
           case "EXTRACT_JOBS": {
             const extMsg = body as unknown as ExtractMessage;
-            if (extMsg.directoryHost && env.REMOTE_DIRECTORY_ENABLED !== "true") { msg.ack(); break; }
             const res = await orchestrator.extractorAgent.process(extMsg);
             if (res.ok) {
+              if (isDirectory) {
+                // Existing scheduled matcher handles published directory jobs.
+                // Immediate matching fans out to all profiles; keep it out of this source's budget.
+                msg.ack();
+                break;
+              }
               try {
                 const matchService = CandidateMatchService.fromDatabase(env.DB, env.AI);
                 await matchService.runPass(res.value, { maxAiCalls: 2, jobLimit: 30 });
@@ -3647,6 +3672,13 @@ export default {
             msg.ack();
         }
       } catch (err) {
+        if (directoryBudget.remaining() === 0) {
+          const body = msg.body as Record<string, unknown>;
+          if (body?.source === "remote_directory" || body?.discoverySource === "remote_directory" || typeof body?.directoryHost === "string") {
+            msg.retry();
+            continue;
+          }
+        }
         console.error(`[QueueHandler] Message processing failed:`, err);
         if (env.DLQ) {
           await env.DLQ.send({
@@ -3703,7 +3735,7 @@ export default {
         // 1. Weekly Full Sweep (Triggered every Monday at 03:00 UTC)
         if (isWeeklyMonday) {
           console.log(`[WeeklyCronTrigger] Starting full weekly re-crawl across all ${count} tracked companies.`);
-          const allCompanies = await companyRepo.list(500);
+          const allCompanies = await companyRepo.list(500, undefined, true);
 
           for (const comp of allCompanies) {
             const taskId = `task_weekly_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
@@ -3815,7 +3847,7 @@ export default {
         // Ensures 100% of tracked companies are refreshed every 7 days without CPU spikes
         const dayOfWeek = new Date().getUTCDay(); // 0=Sunday, 1=Monday, ..., 6=Saturday
         try {
-          const partitionQuery = `SELECT id, name, domain, website_url FROM companies WHERE (rowid % 7) = ? LIMIT 600`;
+          const partitionQuery = `SELECT id, name, domain, website_url FROM companies WHERE (rowid % 7) = ? AND COALESCE(discovery_source, '') <> 'remote_directory' LIMIT 600`;
           const partitionResult = await env.DB.prepare(partitionQuery).bind(dayOfWeek).all<{ id: string; name: string; domain: string; website_url: string }>();
           const partitionCompanies = partitionResult.results || [];
 

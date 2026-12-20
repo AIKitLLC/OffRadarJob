@@ -467,8 +467,9 @@ export class CompanyRepository {
     return result;
   }
 
-  public async list(limit = 50, region?: string): Promise<Company[]> {
+  public async list(limit = 50, region?: string, excludeDirectory = false): Promise<Company[]> {
     let whereClause = `WHERE ${ignoredSourceSql("companies")}`;
+    if (excludeDirectory) whereClause += " AND COALESCE(discovery_source, '') <> 'remote_directory'";
     if (region === "midwest") {
       whereClause += ` AND ${MIDWEST_COMPANY_SQL_CONDITION}`;
     } else if (region === "west") {

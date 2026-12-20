@@ -64,7 +64,11 @@ export class JobExtractorAgent extends BaseAgent {
       const html = fetchResult.value;
       const $ = cheerio.load(html);
 
-      const rawJobs = this.extractJobItems($, targetUrl);
+      const maxDirectoryJobs = 20;
+      const rawJobs = this.extractJobItems($, targetUrl, msg.directoryHost ? maxDirectoryJobs + 1 : Infinity);
+      if (msg.directoryHost && rawJobs.length > maxDirectoryJobs) {
+        return Err(new Error("Remote directory page exceeds 20-job extraction budget"));
+      }
       const jobs: Job[] = [];
       const now = Date.now();
 
@@ -142,7 +146,8 @@ export class JobExtractorAgent extends BaseAgent {
    */
   private extractJobItems(
     $: cheerio.CheerioAPI,
-    baseUrl: string
+    baseUrl: string,
+    maxItems = Infinity
   ): Array<{
     title: string;
     department?: string;
@@ -190,6 +195,7 @@ export class JobExtractorAgent extends BaseAgent {
       const text = $el.text().trim();
       if (this.isLikelyJobTitle(text)) {
         candidateHeadings.push($el);
+        if (candidateHeadings.length >= maxItems) return false;
       }
     });
 

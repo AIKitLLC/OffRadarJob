@@ -18,6 +18,19 @@ interface DirectoryEnv {
   DISCOVERY_QUEUE?: { send(message: unknown): Promise<void> };
 }
 
+/** Reject forged/stale discovery work before it can leave the pinned catalogue. */
+export async function hasDirectoryClaim(db: ID1Database, message: DiscoveryMessage): Promise<boolean> {
+  if (message.source !== "remote_directory" || !Number.isSafeInteger(message.timestamp)) return false;
+  const row = await db.prepare(`
+    SELECT r.seed_key FROM remote_directory_rows r
+      JOIN remote_directory_seed_state s ON s.seed_key = r.seed_key
+    WHERE r.snapshot_id = ? AND r.table_name = 'remote_companies'
+      AND r.review_state = 'pending' AND r.raw_url = ?
+      AND s.last_dispatch_attempt_at = ?
+  `).bind(VERSION + ":" + SHA256, message.sourceUrl, message.timestamp).first<{ seed_key: string }>();
+  return Boolean(row && message.traceId === "remote_directory:" + (Math.floor(message.timestamp / DAY) * DAY) + ":" + row.seed_key);
+}
+
 export async function runRemoteDirectory(env: DirectoryEnv, now: number) {
   if (env.REMOTE_DIRECTORY_ENABLED !== "true") return { enabled: false, claimed: 0, sent: 0, failed: 0 };
   const queue = env.DISCOVERY_QUEUE;
