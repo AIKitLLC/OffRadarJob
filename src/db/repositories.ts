@@ -364,7 +364,7 @@ export function detectUsRegion(
 export class CompanyRepository {
   constructor(private readonly db: ID1Database) {}
 
-  public async upsert(company: Company): Promise<void> {
+  public async upsert(company: Company, insertOnly = false): Promise<void> {
     const displayName = preferredCompanyName(company.name, company.domain).name;
     const query = `
       INSERT INTO companies (
@@ -375,7 +375,7 @@ export class CompanyRepository {
         primary_department, hiring_departments_json,
         created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(domain) DO UPDATE SET
+      ON CONFLICT(domain) ${insertOnly ? "DO NOTHING" : `DO UPDATE SET
         name = excluded.name,
         tagline = COALESCE(excluded.tagline, companies.tagline),
         description = COALESCE(excluded.description, companies.description),
@@ -393,7 +393,7 @@ export class CompanyRepository {
         company_tier = COALESCE(excluded.company_tier, companies.company_tier),
         primary_department = COALESCE(excluded.primary_department, companies.primary_department),
         hiring_departments_json = CASE WHEN excluded.hiring_departments_json != '{}' THEN excluded.hiring_departments_json ELSE companies.hiring_departments_json END,
-        updated_at = excluded.updated_at
+        updated_at = excluded.updated_at`}
     `;
 
     await this.db
@@ -722,7 +722,7 @@ export class CompanyRepository {
 export class CareerPageRepository {
   constructor(private readonly db: ID1Database) {}
 
-  public async upsert(page: CareerPage): Promise<void> {
+  public async upsert(page: CareerPage, preserveOwner = false): Promise<void> {
     const query = `
       INSERT INTO career_pages (
         id, company_id, url, page_type, status, content_hash,
@@ -732,6 +732,7 @@ export class CareerPageRepository {
         status = excluded.status,
         content_hash = COALESCE(excluded.content_hash, career_pages.content_hash),
         last_checked_at = excluded.last_checked_at
+      ${preserveOwner ? "WHERE career_pages.company_id = excluded.company_id" : ""}
     `;
 
     await this.db

@@ -4,6 +4,7 @@ import { Result, Ok, Err, Company } from "../types/domain.js";
 import { ProfileMessage, HuntMessage } from "../types/queues.js";
 import { CompanyRepository, LogRepository } from "../db/repositories.js";
 import { decodeCloudflareEmailProtection, isCloudflareEmailProtectionUrl } from "../services/link-checker.js";
+import { isDirectoryEmployerUrl } from "../services/remote-directory-policy.js";
 
 export class CompanyProfilerAgent extends BaseAgent {
   public readonly name = "profiler_agent";
@@ -20,9 +21,13 @@ export class CompanyProfilerAgent extends BaseAgent {
   ): Promise<Result<HuntMessage, Error>> {
     const startTime = Date.now();
     const targetUrl = msg.originUrl;
+    const directoryHost = msg.discoverySource === "remote_directory" ? msg.domain : undefined;
 
     try {
-      const fetchResult = await this.safeFetch(targetUrl, { timeoutMs: 10000 });
+      if (directoryHost && (!msg.directoryUrlHint || !isDirectoryEmployerUrl(msg.directoryUrlHint, directoryHost))) {
+        return Err(new Error("Invalid remote directory URL hint"));
+      }
+      const fetchResult = await this.safeFetch(targetUrl, { timeoutMs: 10000, directoryHost });
       if (!fetchResult.ok) {
         await this.recordLog(
           targetUrl,
@@ -78,10 +83,18 @@ export class CompanyProfilerAgent extends BaseAgent {
         updatedAt: now,
       };
 
-      await this.companyRepo.upsert(company);
+      if (!directoryHost || !existingCompany) await this.companyRepo.upsert(company, Boolean(directoryHost));
+      const persistedCompany = directoryHost ? await this.companyRepo.findByDomain(msg.domain) : company;
+      if (!persistedCompany) return Err(new Error("Unable to resolve persisted company identity"));
 
       // Extract candidate links for career hunting
-      const candidateLinks = this.extractCandidateCareerLinks($, targetUrl);
+      let candidateLinks = this.extractCandidateCareerLinks($, targetUrl);
+      if (directoryHost && msg.directoryUrlHint) {
+        const hint = new URL(msg.directoryUrlHint);
+        const directHint = hint.pathname !== "/" || Boolean(hint.search || hint.hash);
+        candidateLinks = [...new Set([...(directHint ? [msg.directoryUrlHint] : []), ...candidateLinks])]
+          .filter(url => isDirectoryEmployerUrl(url, directoryHost)).slice(0, 2);
+      }
 
       await this.recordLog(
         targetUrl,
@@ -94,10 +107,11 @@ export class CompanyProfilerAgent extends BaseAgent {
       const huntMsg: HuntMessage = {
         type: "HUNT_CAREERS",
         traceId: msg.traceId,
-        companyId: company.id,
+        companyId: persistedCompany.id,
         domain: msg.domain,
         baseUrl: targetUrl,
         candidateLinks,
+        ...(directoryHost ? { directoryHost } : {}),
         timestamp: Date.now(),
         retryCount: 0,
       };

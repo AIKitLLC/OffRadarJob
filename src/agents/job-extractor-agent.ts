@@ -50,7 +50,7 @@ export class JobExtractorAgent extends BaseAgent {
         return Ok([]);
       }
 
-      const fetchResult = await this.safeFetch(targetUrl, { timeoutMs: 8000 });
+      const fetchResult = await this.safeFetch(targetUrl, { timeoutMs: 8000, directoryHost: msg.directoryHost });
       if (!fetchResult.ok) {
         await this.recordLog(
           targetUrl,

@@ -50,6 +50,7 @@ import {
   TARGET_GROUPS,
 } from "./types/domain.js";
 import { CURATED_SEEDS } from "./seeds/seed-catalogue.js";
+import { REMOTE_DIRECTORY_CRON, runRemoteDirectory } from "./seeds/remote-directory-runner.js";
 import { PublicSourceManager } from "./harvesters/public-source-harvester.js";
 import { NewGradHarvester } from "./harvesters/newgrad-harvester.js";
 import { SmbHarvester, SMB_CATALOGUE } from "./harvesters/smb-harvester.js";
@@ -133,6 +134,7 @@ export interface Env {
   LINK_CHECK_BATCH_SIZE?: string;
   LINK_CHECK_MAX_SUBREQUESTS?: string;
   JOB_STALE_DAYS?: string;
+  REMOTE_DIRECTORY_ENABLED?: string;
   DISCOVERY_QUEUE?: {
     send(message: unknown): Promise<void>;
   };
@@ -3584,7 +3586,9 @@ export default {
         switch (msgType) {
           case "DISCOVER_SEED": {
             const discMsg = body as unknown as DiscoveryMessage;
+            if (discMsg.source === "remote_directory" && env.REMOTE_DIRECTORY_ENABLED !== "true") { msg.ack(); break; }
             const res = await orchestrator.discoveryAgent.process(discMsg);
+            if (discMsg.source === "remote_directory" && (!res.ok || !env.PROFILE_QUEUE)) { msg.retry(); break; }
             if (res.ok && res.value.length > 0 && env.PROFILE_QUEUE) {
               for (const profileMsg of res.value) {
                 await env.PROFILE_QUEUE.send(profileMsg);
@@ -3596,7 +3600,9 @@ export default {
 
           case "PROFILE_COMPANY": {
             const profMsg = body as unknown as ProfileMessage;
+            if (profMsg.discoverySource === "remote_directory" && env.REMOTE_DIRECTORY_ENABLED !== "true") { msg.ack(); break; }
             const res = await orchestrator.profilerAgent.process(profMsg);
+            if (profMsg.discoverySource === "remote_directory" && (!res.ok || !env.HUNT_QUEUE)) { msg.retry(); break; }
             if (res.ok && env.HUNT_QUEUE) {
               await env.HUNT_QUEUE.send(res.value);
             }
@@ -3606,7 +3612,9 @@ export default {
 
           case "HUNT_CAREERS": {
             const huntMsg = body as unknown as HuntMessage;
+            if (huntMsg.directoryHost && env.REMOTE_DIRECTORY_ENABLED !== "true") { msg.ack(); break; }
             const res = await orchestrator.hunterAgent.process(huntMsg);
+            if (huntMsg.directoryHost && (!res.ok || !env.EXTRACT_QUEUE)) { msg.retry(); break; }
             if (res.ok && env.EXTRACT_QUEUE) {
               for (const extMsg of res.value) {
                 await env.EXTRACT_QUEUE.send(extMsg);
@@ -3618,6 +3626,7 @@ export default {
 
           case "EXTRACT_JOBS": {
             const extMsg = body as unknown as ExtractMessage;
+            if (extMsg.directoryHost && env.REMOTE_DIRECTORY_ENABLED !== "true") { msg.ack(); break; }
             const res = await orchestrator.extractorAgent.process(extMsg);
             if (res.ok) {
               try {
@@ -3668,6 +3677,13 @@ export default {
     // Link-quality cron: expire stale jobs + check a bounded batch of apply links.
     // Must short-circuit before the crawl logic (which treats any cron on Monday as weekly).
     const eventCron = typeof _event === "object" && _event !== null && "cron" in _event ? String((_event as any).cron) : "";
+    if (eventCron === REMOTE_DIRECTORY_CRON) {
+      if (env.REMOTE_DIRECTORY_ENABLED === "true") ctx.waitUntil(runRemoteDirectory(env, Date.now()).then(
+        result => console.log("[RemoteDirectory]", JSON.stringify(result)),
+        err => console.error("[RemoteDirectory] failed:", err),
+      ));
+      return;
+    }
     if (eventCron === LINK_CHECK_CRON) {
       ctx.waitUntil(
         runLinkQualityCron(env).then(
