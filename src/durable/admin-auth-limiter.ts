@@ -11,10 +11,29 @@ export interface SqlLike {
   exec(query: string, ...bindings: unknown[]): { toArray(): Record<string, unknown>[] };
 }
 
+export const ADMIN_AUTH_PRUNE_INTERVAL = 32;
+export const ADMIN_AUTH_PRUNE_LIMIT = 100;
+
 /** Pure limiter logic over a SQL store; shared by the Durable Object and tests. */
 export class AdminAuthLimiterCore {
+  private opsSincePrune = 0;
+
   constructor(private readonly sql: SqlLike) {
     this.sql.exec("CREATE TABLE IF NOT EXISTS auth_failures (k TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL)");
+  }
+
+  /** Bounded cleanup of expired windows so DO SQLite storage does not grow indefinitely. */
+  pruneExpired(now = Date.now(), limit = ADMIN_AUTH_PRUNE_LIMIT): number {
+    const safeLimit = Math.max(1, Math.min(500, Math.round(limit)));
+    const before = this.sql.exec("SELECT COUNT(*) as c FROM auth_failures WHERE reset_at <= ?", now).toArray()[0];
+    const expired = Number(before?.c ?? 0);
+    if (expired === 0) return 0;
+    this.sql.exec(
+      "DELETE FROM auth_failures WHERE k IN (SELECT k FROM auth_failures WHERE reset_at <= ? LIMIT ?)",
+      now,
+      safeLimit
+    );
+    return Math.min(expired, safeLimit);
   }
 
   isLimited(key: string, now = Date.now()): boolean {
@@ -40,6 +59,11 @@ export class AdminAuthLimiterCore {
     } else {
       count = Number(row.count) + 1;
       this.sql.exec("UPDATE auth_failures SET count = ? WHERE k = ?", count, key);
+    }
+    this.opsSincePrune += 1;
+    if (this.opsSincePrune >= ADMIN_AUTH_PRUNE_INTERVAL) {
+      this.opsSincePrune = 0;
+      this.pruneExpired(now, ADMIN_AUTH_PRUNE_LIMIT);
     }
     return count >= ADMIN_AUTH_MAX_FAILURES;
   }

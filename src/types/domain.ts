@@ -481,6 +481,68 @@ export interface TrendingSkill {
   primaryTargetGroup: TargetGroup;
 }
 
+export interface MarketBreakdownBucket {
+  key: string;
+  count: number;
+  averageScore: number;
+}
+
+export interface MarketRangeBucket {
+  id: string;
+  label: string;
+  min: number;
+  max: number | null;
+  count: number;
+  averageValue: number;
+}
+
+export interface MarketAnalyticsSummary {
+  generatedAt: number;
+  summary: {
+    totalJobs: number;
+    averageCompositeScore: number;
+    averageDemandScore: number;
+    averageFreshnessScore: number;
+    averageTransparencyScore: number;
+    highConvictionCount: number;
+    remoteCount: number;
+    seniorPlusCount: number;
+    salaryDisclosedCount: number;
+    averageDisclosedSalaryUsd: number;
+  };
+  freshness: {
+    updatedLast24h: number;
+    updatedLast7d: number;
+    newLast24h: number;
+  };
+  byRegion: MarketBreakdownBucket[];
+  byTechCategory: MarketBreakdownBucket[];
+  bySeniority: MarketBreakdownBucket[];
+  byTargetGroup: MarketBreakdownBucket[];
+  salaryBands: MarketRangeBucket[];
+  scoreBands: MarketRangeBucket[];
+  filtered?: {
+    matchingCount: number;
+    averageScore: number;
+    minScoreCount?: number | undefined;
+    minScoreAverage?: number | undefined;
+    salaryRangeCount?: number | undefined;
+    salaryRangeAverageUsd?: number | undefined;
+  } | undefined;
+  telemetry: {
+    engine: "rul-sqlite-wasm" | "fallback";
+    version: string;
+    commit: string;
+    rowCount: number;
+    salaryRowCount: number;
+    planBuilds: number;
+    buildMs: number;
+    queryMs: number;
+    cacheHit: boolean;
+    fallbackReason?: string | undefined;
+  };
+}
+
 export interface RealtimeJdRankingReport {
   generatedAt: number;
   totalJdsAnalyzed: number;
@@ -495,6 +557,7 @@ export interface RealtimeJdRankingReport {
     topSkills: string[];
   }>;
   marketSummary: string;
+  analytics?: MarketAnalyticsSummary | undefined;
 }
 
 export interface CvSuggestionItem {

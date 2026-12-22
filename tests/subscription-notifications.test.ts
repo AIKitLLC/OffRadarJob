@@ -279,7 +279,9 @@ describe("Candidate Subscriptions & Automated Notifications Suite", () => {
       const toolNames = res.result.tools.map((t: any) => t.name);
       expect(toolNames).toContain("get_daily_digest");
       expect(toolNames).toContain("manage_job_subscription");
-      expect(toolNames.length).toBe(16);
+      expect(toolNames).toContain("query_market_analytics");
+      expect(toolNames).toContain("batch_execute");
+      expect(toolNames.length).toBe(18);
     });
 
     it("should execute get_daily_digest tool and return curated openings", async () => {

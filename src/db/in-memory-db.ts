@@ -1952,6 +1952,47 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
       return { success: true, meta: { changes: 1 } };
     }
 
+    if (q.includes("DELETE FROM crawl_logs WHERE id IN")) {
+      const cutoff = Number(this.boundValues[0] ?? 0);
+      const limit = Number(this.boundValues[1] ?? 0);
+      const table = this.db.tables.get("crawl_logs")!;
+      const candidates = Array.from(table.entries())
+        .filter(([, row]) => Number(row["created_at"] ?? 0) < cutoff)
+        .sort((a, b) => Number(a[1]["created_at"] ?? 0) - Number(b[1]["created_at"] ?? 0))
+        .slice(0, Math.max(0, limit));
+      for (const [key] of candidates) table.delete(key);
+      return { success: true, meta: { changes: candidates.length } };
+    }
+
+    if (q.includes("DELETE FROM auth_sessions WHERE token IN")) {
+      const cutoff = Number(this.boundValues[0] ?? 0);
+      const limit = Number(this.boundValues[1] ?? 0);
+      const table = this.db.tables.get("auth_sessions")!;
+      const candidates = Array.from(table.entries())
+        .filter(([, row]) => Number(row["created_at"] ?? 0) < cutoff)
+        .sort((a, b) => Number(a[1]["created_at"] ?? 0) - Number(b[1]["created_at"] ?? 0))
+        .slice(0, Math.max(0, limit));
+      for (const [key] of candidates) table.delete(key);
+      return { success: true, meta: { changes: candidates.length } };
+    }
+
+    if (q.includes("DELETE FROM crawl_tasks WHERE id IN")) {
+      const cutoff = Number(this.boundValues[0] ?? 0);
+      const limit = Number(this.boundValues[1] ?? 0);
+      const table = this.db.tables.get("crawl_tasks")!;
+      const terminal = new Set(["completed", "failed"]);
+      const taskTs = (row: Record<string, unknown>) =>
+        row["completed_at"] !== null && row["completed_at"] !== undefined
+          ? Number(row["completed_at"])
+          : Number(row["created_at"] ?? 0);
+      const candidates = Array.from(table.entries())
+        .filter(([, row]) => terminal.has(String(row["status"] ?? "")) && taskTs(row) < cutoff)
+        .sort((a, b) => taskTs(a[1]) - taskTs(b[1]))
+        .slice(0, Math.max(0, limit));
+      for (const [key] of candidates) table.delete(key);
+      return { success: true, meta: { changes: candidates.length } };
+    }
+
     if (q.includes("DELETE FROM job_quality_decisions WHERE job_id = ?")) {
       const [jobId, contentHash, rulesetVersion] = this.boundValues;
       const table = this.db.tables.get("job_quality_decisions")!;

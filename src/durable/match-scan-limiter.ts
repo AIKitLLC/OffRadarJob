@@ -21,16 +21,36 @@ function decision(allowed: boolean, retryAt: number, now: number): MatchScanDeci
   };
 }
 
+export const MATCH_SCAN_PRUNE_INTERVAL = 32;
+export const MATCH_SCAN_PRUNE_LIMIT = 100;
+
 /** Pure window counter over a SQL store; shared by the Durable Object and tests. */
 export class MatchScanLimiterCore {
+  private opsSincePrune = 0;
+
   constructor(private readonly sql: SqlLike) {
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS scan_windows (k TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL)"
     );
   }
 
+  /** Bounded cleanup of expired windows so DO SQLite storage does not grow indefinitely. */
+  pruneExpired(now = Date.now(), limit = MATCH_SCAN_PRUNE_LIMIT): number {
+    const safeLimit = Math.max(1, Math.min(500, Math.round(limit)));
+    const before = this.sql.exec("SELECT COUNT(*) as c FROM scan_windows WHERE reset_at <= ?", now).toArray()[0];
+    const expired = Number(before?.c ?? 0);
+    if (expired === 0) return 0;
+    this.sql.exec(
+      "DELETE FROM scan_windows WHERE k IN (SELECT k FROM scan_windows WHERE reset_at <= ? LIMIT ?)",
+      now,
+      safeLimit
+    );
+    return Math.min(expired, safeLimit);
+  }
+
   consume(key: string, now = Date.now()): MatchScanDecision {
     const row = this.sql.exec("SELECT count, reset_at FROM scan_windows WHERE k = ?", key).toArray()[0];
+    let result: MatchScanDecision;
     if (!row || now >= Number(row.reset_at)) {
       const resetAt = now + MATCH_SCAN_WINDOW_MS;
       this.sql.exec(
@@ -38,13 +58,23 @@ export class MatchScanLimiterCore {
         key,
         resetAt
       );
-      return decision(true, resetAt, now);
+      result = decision(true, resetAt, now);
+    } else {
+      const count = Number(row.count);
+      const resetAt = Number(row.reset_at);
+      if (count >= MATCH_SCAN_LIMIT) {
+        result = decision(false, resetAt, now);
+      } else {
+        this.sql.exec("UPDATE scan_windows SET count = ? WHERE k = ?", count + 1, key);
+        result = decision(true, resetAt, now);
+      }
     }
-    const count = Number(row.count);
-    const resetAt = Number(row.reset_at);
-    if (count >= MATCH_SCAN_LIMIT) return decision(false, resetAt, now);
-    this.sql.exec("UPDATE scan_windows SET count = ? WHERE k = ?", count + 1, key);
-    return decision(true, resetAt, now);
+    this.opsSincePrune += 1;
+    if (this.opsSincePrune >= MATCH_SCAN_PRUNE_INTERVAL) {
+      this.opsSincePrune = 0;
+      this.pruneExpired(now, MATCH_SCAN_PRUNE_LIMIT);
+    }
+    return result;
   }
 }
 

@@ -20,10 +20,94 @@ import {
 import { JdRerankerService } from "../services/jd-reranker.js";
 import { DecisionApiService } from "../services/decision-api.js";
 import { CandidateMatchService } from "../pipeline/candidate-match-service.js";
+import {
+  InvalidFieldProjectionError,
+  formatMcpToolOutput,
+} from "./payload-projection.js";
+import {
+  RUL_SQLITE_WASM_VERSION,
+  RUL_SQLITE_ENGINE_HEADER,
+} from "../analytics/rul-sqlite-runtime.js";
+import {
+  REGION_KEYS,
+  TECH_CATEGORY_KEYS,
+  type MarketAnalyticsQueryOptions,
+} from "../analytics/rul-job-analytics.js";
+import type { TechCategory, UsRegion } from "../types/domain.js";
+
+export const SUPPORTED_MCP_VERSIONS = [
+  "2026-07-28",
+  "2025-11-25",
+  "2025-06-18",
+  "2025-03-26",
+  "2024-11-05",
+] as const;
+
+export const DEFAULT_MCP_PROTOCOL_VERSION = "2026-07-28";
+
+export const LEGACY_MCP_VERSIONS: ReadonlySet<string> = new Set([
+  "2025-11-25",
+  "2025-06-18",
+  "2025-03-26",
+  "2024-11-05",
+]);
+
+export const MCP_SERVER_INFO = {
+  name: "off-radar-jobs-mcp",
+  version: "2.0.0",
+  engine: `rul-sqlite-wasm@${RUL_SQLITE_WASM_VERSION}`,
+} as const;
+
+export const MAX_BATCH_CALLS = 16;
+
+export const READ_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
+  "search_jobs",
+  "get_job_details",
+  "list_companies",
+  "list_user_cvs",
+  "tailor_cv_for_job",
+  "get_daily_digest",
+  "get_realtime_jd_ranking_report",
+  "list_target_groups",
+  "rank_jobs_for_profile",
+  "list_new_match_alerts",
+  "query_market_analytics",
+]);
+
+const TOOL_ANNOTATIONS: Record<string, { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }> = {
+  search_jobs: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  get_job_details: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  list_companies: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  list_user_cvs: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  tailor_cv_for_job: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  save_cv_version: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  submit_llm_feedback: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  get_daily_digest: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  manage_job_subscription: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  get_realtime_jd_ranking_report: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  optimize_cv_with_decision_api: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  list_target_groups: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  rank_jobs_for_profile: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  save_candidate_profile: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  save_job_filter: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  list_new_match_alerts: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  query_market_analytics: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  batch_execute: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+};
+
+export interface McpRequestContext {
+  headerProtocolVersion?: string | null | undefined;
+}
+
+export interface McpResponseWithMeta {
+  response: Record<string, unknown>;
+  protocolVersion: string;
+}
 
 /**
- * Model Context Protocol (MCP) Server for Off-Radar Jobs
- * Implements JSON-RPC 2.0 protocol for Cursor IDE, Claude Desktop, Antigravity, and other AI agents.
+ * Model Context Protocol (MCP) Server for Off-Radar Jobs.
+ * Implements MCP 2026-07-28 Stateless Dual-Era (Streamable HTTP JSON-RPC 2.0)
+ * with backward compatibility for 2025-* and 2024-11-05 initialize handshakes.
  */
 export class McpServerHandler {
   private readonly decisionApi: DecisionApiService;
@@ -44,112 +128,366 @@ export class McpServerHandler {
     this.rerankerService = rerankerService || new JdRerankerService();
   }
 
-  public async handleJsonRpc(requestBody: any, user: User): Promise<any> {
-    const { jsonrpc, id, method, params } = requestBody;
+  public getServerCard(origin?: string): Record<string, unknown> {
+    const base = origin ? origin.replace(/\/+$/, "") : "";
+    return {
+      protocolVersion: DEFAULT_MCP_PROTOCOL_VERSION,
+      supportedVersions: [...SUPPORTED_MCP_VERSIONS],
+      stateless: true,
+      sessionManagement: "none",
+      serverInfo: { ...MCP_SERVER_INFO },
+      engine: RUL_SQLITE_ENGINE_HEADER,
+      capabilities: {
+        tools: {},
+        prompts: {},
+      },
+      transport: {
+        type: "streamable-http",
+        endpoint: `${base}/mcp`,
+      },
+      authentication: {
+        type: "bearer",
+        header: "Authorization",
+      },
+      features: {
+        batchExecute: { maxCalls: MAX_BATCH_CALLS, readOnlyEnforcement: true },
+        fieldProjection: { redactionBeforeProjection: true },
+        compactMode: true,
+        columnarAnalytics: RUL_SQLITE_ENGINE_HEADER,
+      },
+    };
+  }
 
-    if (jsonrpc !== "2.0") {
+  public async handleJsonRpc(
+    requestBody: unknown,
+    user: User,
+    context?: McpRequestContext
+  ): Promise<any> {
+    const { response } = await this.handleJsonRpcWithMeta(requestBody, user, context);
+    return response;
+  }
+
+  public async handleJsonRpcWithMeta(
+    requestBody: unknown,
+    user: User,
+    context?: McpRequestContext
+  ): Promise<McpResponseWithMeta> {
+    if (typeof requestBody !== "object" || requestBody === null || Array.isArray(requestBody)) {
       return {
-        jsonrpc: "2.0",
-        id: id ?? null,
-        error: { code: -32600, message: "Invalid Request: jsonrpc must be '2.0'" },
+        protocolVersion: DEFAULT_MCP_PROTOCOL_VERSION,
+        response: {
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32600, message: "Invalid Request: expected JSON-RPC object" },
+        },
       };
     }
 
+    const req = requestBody as Record<string, unknown>;
+    const jsonrpc = req["jsonrpc"];
+    const id = req["id"] ?? null;
+    const method = req["method"];
+    const params =
+      typeof req["params"] === "object" && req["params"] !== null && !Array.isArray(req["params"])
+        ? (req["params"] as Record<string, unknown>)
+        : {};
+
+    if (jsonrpc !== "2.0") {
+      return {
+        protocolVersion: DEFAULT_MCP_PROTOCOL_VERSION,
+        response: {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32600, message: "Invalid Request: jsonrpc must be '2.0'" },
+        },
+      };
+    }
+
+    if (typeof method !== "string" || method.length === 0) {
+      return {
+        protocolVersion: DEFAULT_MCP_PROTOCOL_VERSION,
+        response: {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32600, message: "Invalid Request: method must be a non-empty string" },
+        },
+      };
+    }
+
+    const meta =
+      typeof params["_meta"] === "object" && params["_meta"] !== null && !Array.isArray(params["_meta"])
+        ? (params["_meta"] as Record<string, unknown>)
+        : {};
+
+    // Protocol version negotiation: _meta -> HTTP header -> initialize params -> default 2026-07-28
+    const metaVersion =
+      typeof meta["io.modelcontextprotocol/protocolVersion"] === "string"
+        ? meta["io.modelcontextprotocol/protocolVersion"].trim()
+        : "";
+    const headerVersion =
+      typeof context?.headerProtocolVersion === "string" ? context.headerProtocolVersion.trim() : "";
+    const initVersion =
+      method === "initialize" && typeof params["protocolVersion"] === "string"
+        ? params["protocolVersion"].trim()
+        : "";
+
+    const declaredVersion = metaVersion || headerVersion || initVersion;
+    if (
+      declaredVersion.length > 0 &&
+      !(SUPPORTED_MCP_VERSIONS as readonly string[]).includes(declaredVersion)
+    ) {
+      return {
+        protocolVersion: DEFAULT_MCP_PROTOCOL_VERSION,
+        response: {
+          jsonrpc: "2.0",
+          id,
+          error: {
+            code: -32022,
+            message: `UnsupportedProtocolVersionError: '${declaredVersion}' is not supported`,
+            data: {
+              requestedVersion: declaredVersion,
+              supportedVersions: [...SUPPORTED_MCP_VERSIONS],
+            },
+          },
+        },
+      };
+    }
+
+    const protocolVersion = declaredVersion || DEFAULT_MCP_PROTOCOL_VERSION;
+
     try {
       switch (method) {
+        case "server/discover":
+          return {
+            protocolVersion,
+            response: {
+              jsonrpc: "2.0",
+              id,
+              result: {
+                protocolVersion,
+                supportedVersions: [...SUPPORTED_MCP_VERSIONS],
+                stateless: true,
+                sessionManagement: "none",
+                serverInfo: { ...MCP_SERVER_INFO },
+                capabilities: {
+                  tools: {},
+                  prompts: {},
+                },
+                ttlMs: 300_000,
+                cacheScope: "public",
+                resultType: "complete",
+                tools: this.getToolDefinitions(),
+                prompts: this.getPromptDefinitions(),
+                _meta: {
+                  serverInfo: { ...MCP_SERVER_INFO },
+                  protocolVersion,
+                },
+              },
+            },
+          };
+
         case "initialize":
           return {
-            jsonrpc: "2.0",
-            id,
-            result: {
-              protocolVersion: "2024-11-05",
-              capabilities: {
-                tools: {},
-                prompts: {},
-              },
-              serverInfo: {
-                name: "off-radar-jobs-mcp",
-                version: "1.1.0",
+            protocolVersion,
+            response: {
+              jsonrpc: "2.0",
+              id,
+              result: {
+                protocolVersion,
+                supportedVersions: [...SUPPORTED_MCP_VERSIONS],
+                stateless: true,
+                sessionManagement: "none",
+                capabilities: {
+                  tools: {},
+                  prompts: {},
+                },
+                serverInfo: { ...MCP_SERVER_INFO },
               },
             },
           };
 
         case "ping":
-          return { jsonrpc: "2.0", id, result: {} };
+          if (!LEGACY_MCP_VERSIONS.has(protocolVersion)) {
+            return {
+              protocolVersion,
+              response: {
+                jsonrpc: "2.0",
+                id,
+                error: {
+                  code: -32601,
+                  message: `Method not found: ping is removed in MCP ${DEFAULT_MCP_PROTOCOL_VERSION}`,
+                },
+              },
+            };
+          }
+          return {
+            protocolVersion,
+            response: { jsonrpc: "2.0", id, result: {} },
+          };
 
         case "tools/list":
           return {
-            jsonrpc: "2.0",
-            id,
-            result: {
-              tools: this.getToolDefinitions(),
+            protocolVersion,
+            response: {
+              jsonrpc: "2.0",
+              id,
+              result: {
+                tools: this.getToolDefinitions(),
+                ttlMs: 300_000,
+                cacheScope: "public",
+                resultType: "complete",
+                _meta: {
+                  serverInfo: { ...MCP_SERVER_INFO },
+                  protocolVersion,
+                },
+              },
             },
           };
 
         case "prompts/list":
           return {
-            jsonrpc: "2.0",
-            id,
-            result: {
-              prompts: this.getPromptDefinitions(),
+            protocolVersion,
+            response: {
+              jsonrpc: "2.0",
+              id,
+              result: {
+                prompts: this.getPromptDefinitions(),
+                ttlMs: 300_000,
+                cacheScope: "public",
+                resultType: "complete",
+                _meta: {
+                  serverInfo: { ...MCP_SERVER_INFO },
+                  protocolVersion,
+                },
+              },
             },
           };
 
         case "prompts/get": {
-          const promptName = params?.name;
-          const promptArgs = params?.arguments ?? {};
+          const promptName = params["name"] as string;
+          const promptArgs = (params["arguments"] ?? {}) as Record<string, any>;
           try {
             const promptContent = this.getPromptContent(promptName, promptArgs, user);
             return {
-              jsonrpc: "2.0",
-              id,
-              result: promptContent,
+              protocolVersion,
+              response: {
+                jsonrpc: "2.0",
+                id,
+                result: promptContent,
+              },
             };
-          } catch (err: any) {
+          } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : `Prompt not found: ${promptName}`;
             return {
-              jsonrpc: "2.0",
-              id,
-              error: { code: -32602, message: err?.message || `Prompt not found: ${promptName}` },
+              protocolVersion,
+              response: {
+                jsonrpc: "2.0",
+                id,
+                error: { code: -32602, message },
+              },
             };
           }
         }
 
         case "tools/call": {
-          const toolName = params?.name;
-          const args = params?.arguments ?? {};
-          const result = await this.callTool(toolName, args, user);
-          return {
-            jsonrpc: "2.0",
-            id,
-            result: {
-              content: [
-                {
-                  type: "text",
-                  text: typeof result === "string" ? result : JSON.stringify(result, null, 2),
+          const toolName = params["name"] as string;
+          const args =
+            typeof params["arguments"] === "object" &&
+            params["arguments"] !== null &&
+            !Array.isArray(params["arguments"])
+              ? (params["arguments"] as Record<string, unknown>)
+              : {};
+
+          const rawFields = args["fields"] ?? meta["fields"];
+          let fields: string[] | undefined;
+          if (rawFields !== undefined) {
+            if (!Array.isArray(rawFields) || !rawFields.every((f) => typeof f === "string")) {
+              return {
+                protocolVersion,
+                response: {
+                  jsonrpc: "2.0",
+                  id,
+                  error: { code: -32602, message: "Invalid params: 'fields' must be an array of strings" },
                 },
-              ],
-            },
-          };
+              };
+            }
+            fields = rawFields;
+          }
+
+          const compact = args["compact"] === true || meta["compact"] === true;
+
+          try {
+            // Validate fields eagerly before running the tool so invalid paths fail fast.
+            if (fields && fields.length > 0) {
+              formatMcpToolOutput({}, { fields, compact });
+            }
+            const result = await this.callTool(toolName, args as Record<string, any>, user);
+            const formatted = formatMcpToolOutput(result, { fields, compact });
+            return {
+              protocolVersion,
+              response: {
+                jsonrpc: "2.0",
+                id,
+                result: {
+                  content: [
+                    {
+                      type: "text",
+                      text: formatted.text,
+                    },
+                  ],
+                  ...(formatted.structuredContent !== undefined
+                    ? { structuredContent: formatted.structuredContent }
+                    : {}),
+                  _meta: {
+                    serverInfo: { ...MCP_SERVER_INFO },
+                    protocolVersion,
+                    compact,
+                    rawBytes: formatted.rawBytes,
+                    wireBytes: formatted.wireBytes,
+                  },
+                },
+              },
+            };
+          } catch (err: unknown) {
+            if (err instanceof InvalidFieldProjectionError) {
+              return {
+                protocolVersion,
+                response: {
+                  jsonrpc: "2.0",
+                  id,
+                  error: { code: -32602, message: err.message },
+                },
+              };
+            }
+            throw err;
+          }
         }
 
         default:
           return {
-            jsonrpc: "2.0",
-            id,
-            error: { code: -32601, message: `Method not found: ${method}` },
+            protocolVersion,
+            response: {
+              jsonrpc: "2.0",
+              id,
+              error: { code: -32601, message: `Method not found: ${method}` },
+            },
           };
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
       return {
-        jsonrpc: "2.0",
-        id,
-        error: { code: -32603, message: `Internal error: ${err?.message || String(err)}` },
+        protocolVersion,
+        response: {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32603, message: `Internal error: ${message}` },
+        },
       };
     }
   }
 
   public getToolDefinitions() {
-    return [
+    const rawTools = [
       {
         name: "search_jobs",
         description: "Search and filter unlisted & micro-company tech jobs from verified company career portals. Prioritizes US-Midwest tech hubs (Chicago, Indianapolis, Minneapolis, Madison, etc.) first. Free for authenticated MCP clients.",
@@ -485,7 +823,59 @@ export class McpServerHandler {
         description: "List match alerts already surfaced for the authenticated user. Does not create duplicates.",
         inputSchema: { type: "object", properties: {} },
       },
+      {
+        name: "query_market_analytics",
+        description: "Run columnar job market analytics powered by rul-sqlite v0.3.0 WASM (regional/category/seniority/target-group breakdowns, salary bands, score tiers, and optional min_score/salary_min/salary_max filters).",
+        inputSchema: {
+          type: "object",
+          properties: {
+            min_score: { type: "number", description: "Optional minimum composite score (0-100)" },
+            salary_min: { type: "number", description: "Optional minimum USD annual salary" },
+            salary_max: { type: "number", description: "Optional maximum USD annual salary" },
+            region: { type: "string", enum: [...REGION_KEYS], description: "Optional US region filter" },
+            tech_category: { type: "string", enum: [...TECH_CATEGORY_KEYS], description: "Optional tech category filter" },
+            limit: { type: "number", description: "Max open tech jobs to analyze (10-500, default 300)" },
+            fields: { type: "array", items: { type: "string" }, description: "Optional post-redaction dot-path projection" },
+            compact: { type: "boolean", description: "Omit whitespace and duplicate structuredContent" },
+          },
+        },
+      },
+      {
+        name: "batch_execute",
+        description: "Execute 1 to 16 MCP tool calls in a single round-trip with per-item error isolation and optional read_only enforcement.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            calls: {
+              type: "array",
+              minItems: 1,
+              maxItems: MAX_BATCH_CALLS,
+              items: {
+                type: "object",
+                properties: {
+                  name: { type: "string" },
+                  arguments: { type: "object" },
+                },
+                required: ["name"],
+              },
+            },
+            read_only: { type: "boolean", description: "When true, fail closed on any non-read-only tool call" },
+            fields: { type: "array", items: { type: "string" }, description: "Optional post-redaction dot-path projection" },
+            compact: { type: "boolean", description: "Omit whitespace and duplicate structuredContent" },
+          },
+          required: ["calls"],
+        },
+      },
     ];
+    return rawTools.map((tool) => ({
+      ...tool,
+      annotations: TOOL_ANNOTATIONS[tool.name] ?? {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    }));
   }
 
   private async callTool(name: string, args: Record<string, any>, user: User): Promise<any> {
@@ -1110,6 +1500,94 @@ export class McpServerHandler {
         const service = this.requireCandidateMatch();
         const alerts = await service.listAlerts(user.id);
         return { alerts };
+      }
+
+      case "query_market_analytics": {
+        const rawLimit = typeof args.limit === "number" && Number.isFinite(args.limit) ? args.limit : 300;
+        const limit = Math.min(500, Math.max(10, Math.round(rawLimit)));
+        const jobsRes = await this.jobRepo.listPaged({ page: 1, limit, techOnly: true });
+        const companiesMap = await this.companyRepo.findByIds(jobsRes.items.map((j) => j.companyId));
+        const report = this.rerankerService.generateRealtimeReport(jobsRes.items, companiesMap);
+        const queryOpts: MarketAnalyticsQueryOptions = {};
+        if (typeof args.min_score === "number" && Number.isFinite(args.min_score)) {
+          queryOpts.minScore = Math.min(100, Math.max(0, args.min_score));
+        }
+        if (typeof args.salary_min === "number" && Number.isFinite(args.salary_min) && args.salary_min >= 0) {
+          queryOpts.salaryMin = Math.min(2_000_000, args.salary_min);
+        }
+        if (typeof args.salary_max === "number" && Number.isFinite(args.salary_max) && args.salary_max > 0) {
+          queryOpts.salaryMax = Math.min(2_000_000, args.salary_max);
+        }
+        if (typeof args.region === "string" && (REGION_KEYS as readonly string[]).includes(args.region)) {
+          queryOpts.region = args.region as UsRegion;
+        }
+        if (typeof args.tech_category === "string" && (TECH_CATEGORY_KEYS as readonly string[]).includes(args.tech_category)) {
+          queryOpts.techCategory = args.tech_category as TechCategory;
+        }
+        const hasFilter = Object.keys(queryOpts).length > 0;
+        if (hasFilter) {
+          const analytics = this.rerankerService.analyzeScoredJobs(report.topRankedJobs, report.generatedAt, queryOpts);
+          return analytics;
+        }
+        return report.analytics ?? this.rerankerService.analyzeScoredJobs(report.topRankedJobs, report.generatedAt);
+      }
+
+      case "batch_execute": {
+        const calls = args.calls;
+        if (!Array.isArray(calls) || calls.length === 0 || calls.length > MAX_BATCH_CALLS) {
+          throw new Error(`batch_execute requires 'calls' array with 1..${MAX_BATCH_CALLS} items`);
+        }
+        const readOnly = args.read_only === true;
+        const results: Array<{ index: number; name: string; ok: boolean; result?: unknown; error?: string }> = [];
+        let succeeded = 0;
+        let failed = 0;
+
+        for (let i = 0; i < calls.length; i++) {
+          const item = calls[i];
+          const itemName = typeof item?.name === "string" ? item.name : "";
+          const itemArgs =
+            typeof item?.arguments === "object" && item.arguments !== null && !Array.isArray(item.arguments)
+              ? (item.arguments as Record<string, any>)
+              : {};
+
+          if (!itemName) {
+            failed += 1;
+            results.push({ index: i, name: "", ok: false, error: "Call item must include a non-empty 'name'" });
+            continue;
+          }
+          if (itemName === "batch_execute") {
+            failed += 1;
+            results.push({ index: i, name: itemName, ok: false, error: "Nested batch_execute calls are forbidden" });
+            continue;
+          }
+          if (readOnly && !READ_ONLY_MCP_TOOLS.has(itemName)) {
+            failed += 1;
+            results.push({ index: i, name: itemName, ok: false, error: `Forbidden in read_only batch: '${itemName}'` });
+            continue;
+          }
+
+          try {
+            const out = await this.callTool(itemName, itemArgs, user);
+            succeeded += 1;
+            results.push({ index: i, name: itemName, ok: true, result: out });
+          } catch (err: unknown) {
+            failed += 1;
+            results.push({
+              index: i,
+              name: itemName,
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+
+        return {
+          count: calls.length,
+          succeeded,
+          failed,
+          readOnly,
+          results,
+        };
       }
 
       default:
