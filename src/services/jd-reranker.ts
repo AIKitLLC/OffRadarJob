@@ -7,13 +7,34 @@ import {
   TrendingSkill,
   RealtimeJdRankingReport,
 } from "../types/domain.js";
+import {
+  rulJobAnalyticsCache,
+  RulJobAnalyticsCache,
+  type MarketAnalyticsQueryOptions,
+  type MarketAnalyticsResult,
+  type ScoredJobRow,
+} from "../analytics/rul-job-analytics.js";
 
 /**
  * Continuous Job Description Reranking Service
  * Evaluates real-time market demand, freshness decay, salary transparency,
  * employer credibility, and target group alignment across all tracked JDs.
+ * Columnar aggregations are accelerated via rul-sqlite v0.3.0 WASM.
  */
 export class JdRerankerService {
+  private readonly analyticsCache: RulJobAnalyticsCache;
+
+  constructor(analyticsCache: RulJobAnalyticsCache = rulJobAnalyticsCache) {
+    this.analyticsCache = analyticsCache;
+  }
+
+  public analyzeScoredJobs(
+    scoredJobs: readonly ScoredJobRow[],
+    nowMs: number = Date.now(),
+    options?: MarketAnalyticsQueryOptions
+  ): MarketAnalyticsResult {
+    return this.analyticsCache.analyze(scoredJobs, nowMs, options);
+  }
   /**
    * Weights for high-demand market skills
    */
@@ -199,7 +220,10 @@ export class JdRerankerService {
         };
       });
 
-    // Compute Target Group Breakdowns
+    // Compute columnar market analytics via rul-sqlite v0.3.0 WASM (with deterministic fallback)
+    const analytics = this.analyticsCache.analyze(scoredJobs, nowMs);
+
+    // Compute Target Group Breakdowns (counts & average scores from rul-sqlite group_by)
     const targetGroupBreakdown: Record<TargetGroup, { count: number; averageScore: number; topSkills: string[] }> = {
       early_stage_startups: { count: 0, averageScore: 0, topSkills: [] },
       scaleups_growth: { count: 0, averageScore: 0, topSkills: [] },
@@ -209,14 +233,13 @@ export class JdRerankerService {
       remote_first_boutique: { count: 0, averageScore: 0, topSkills: [] },
     };
 
-    const targetGroupScoreSums: Record<TargetGroup, number> = {
-      early_stage_startups: 0,
-      scaleups_growth: 0,
-      ai_first_innovators: 0,
-      midwest_regional: 0,
-      new_grad_junior: 0,
-      remote_first_boutique: 0,
-    };
+    for (const bucket of analytics.byTargetGroup) {
+      const grp = bucket.key as TargetGroup;
+      if (grp in targetGroupBreakdown) {
+        targetGroupBreakdown[grp].count = bucket.count;
+        targetGroupBreakdown[grp].averageScore = Math.round(bucket.averageScore);
+      }
+    }
 
     const targetGroupSkillCounts: Record<TargetGroup, Map<string, number>> = {
       early_stage_startups: new Map(),
@@ -229,9 +252,6 @@ export class JdRerankerService {
 
     for (const { job, rerank } of scoredJobs) {
       const grp = rerank.primaryTargetGroup;
-      targetGroupBreakdown[grp].count += 1;
-      targetGroupScoreSums[grp] += rerank.compositeScore;
-
       for (const skill of job.skills || []) {
         const norm = skill.trim();
         if (!norm) continue;
@@ -241,8 +261,6 @@ export class JdRerankerService {
     }
 
     for (const grp of Object.keys(targetGroupBreakdown) as TargetGroup[]) {
-      const count = targetGroupBreakdown[grp].count;
-      targetGroupBreakdown[grp].averageScore = count > 0 ? Math.round(targetGroupScoreSums[grp] / count) : 0;
       targetGroupBreakdown[grp].topSkills = Array.from(targetGroupSkillCounts[grp].entries())
         .sort((a, b) => b[1] - a[1])
         .slice(0, 5)
@@ -252,7 +270,7 @@ export class JdRerankerService {
     // High level summary
     const topGroup = Object.entries(targetGroupBreakdown).sort((a, b) => b[1].count - a[1].count)[0]?.[0];
     const topGroupName = topGroup ? TARGET_GROUPS[topGroup as TargetGroup].name : "Tech";
-    const marketSummary = `Real-time index of ${scoredJobs.length} live micro-company job descriptions. Leading category: ${topGroupName}. Key high-demand drivers: TypeScript, Workers AI, Distributed Systems, and Edge Computing.`;
+    const marketSummary = `Real-time index of ${analytics.summary.totalJobs} live micro-company job descriptions (avg score ${Math.round(analytics.summary.averageCompositeScore)}/100, ${analytics.summary.highConvictionCount} high-conviction). Leading category: ${topGroupName}. Key high-demand drivers: TypeScript, Workers AI, Distributed Systems, and Edge Computing.`;
 
     return {
       generatedAt: nowMs,
@@ -261,6 +279,7 @@ export class JdRerankerService {
       trendingSkills,
       targetGroupBreakdown,
       marketSummary,
+      analytics,
     };
   }
 

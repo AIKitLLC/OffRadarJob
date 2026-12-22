@@ -31,13 +31,13 @@ Built natively on the **Cloudflare Serverless Stack** (Workers, D1 SQLite, Queue
 
 ## ✨ Key Capabilities
 
-### 1. ⚡ Continuous JD Reranking & Real-Time Intelligence
-Instead of static listings, job descriptions (JDs) are continuously evaluated and reranked via multi-factor heuristics:
-- **Demand Score (35%)**: Real-time weighting of high-leverage skills (Workers AI, MCP, TypeScript, Rust, Distributed Systems).
-- **Freshness Score (25%)**: Aggressive decay curves to favor newly posted roles over stale listings.
-- **Transparency Score (20%)**: Rewards explicit salary ranges and direct un-gated application links.
-- **Employer Credibility (20%)**: Valuation estimates, verified funding stages (Seed, Bootstrapped, Series A/B), and tech stack maturity.
-- **Real-Time Pulse Report**: Dynamic telemetry aggregating trending skills, market breakdowns, and category momentum.
+### 1. ⚡ `rul-sqlite` v0.3.0 WASM Columnar Analytics & Continuous JD Reranking
+Job descriptions (JDs) are continuously evaluated via multi-factor heuristics and aggregated inside the Worker isolate using **vendored `AIKitLLC/rul-sqlite` v0.3.0 WebAssembly** (`docs/adr/0004-rul-sqlite-wasm-analytics.md`):
+- **5 Native Frame Shapes**: `count_sum`, `filter_count_sum`, `range_count_sum` (PK-indexed salary bands & score tiers), `point` (`O(log N)` metric lookups), and `group_by` (region, tech category, seniority, target group).
+- **Plan Cache Reuse**: Isolate-level `RulJobAnalyticsCache` fingerprints open job snapshots (60s TTL) and releases WASM memory cleanly on invalidation/eviction.
+- **Public Analytics Endpoint**: `GET /api/analytics/market` supports bounded `min_score`, `salary_min`, `salary_max`, `region`, `tech_category`, and `limit` filters with `X-Analytics-Engine: rul-sqlite-wasm/0.3.0`.
+- **Composite Scoring**: Demand (35%), Freshness (25%), Transparency (20%), Employer Credibility (20%).
+- **Real-Time Pulse Report**: `GET /api/reports/realtime-jd-ranking` aggregates trending skills, target-group breakdowns, and embedded `analytics`.
 
 ### 2. 🧠 Cloudflare Decision API for Multi-Version US Resume & CV Optimization
 Tailors candidate US resumes and CVs to match specific US job archetypes and target employer groups using Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct` / `@cf/deepseek-ai/deepseek-r1-distill-qwen-32b`) with deterministic edge fallback:
@@ -51,14 +51,17 @@ Tailors candidate US resumes and CVs to match specific US job archetypes and tar
   - 🎓 **New Grad & Early Career** (`new_grad_junior`): Strong fundamentals, internship impact, fast learning.
   - 🌍 **Remote-First Boutiques** (`remote_first_boutique`): Asynchronous communication, documentation rigor.
 
-### 3. 🔌 Native Model Context Protocol (MCP) Server
-OffRadarJob exposes standard MCP tools for AI IDEs (Claude Desktop, Antigravity, Cursor):
-- `get_realtime_jd_ranking_report`: Retrieve live market intelligence and top-ranked JDs.
-- `optimize_cv_with_decision_api`: Run Cloudflare Decision API to generate CV recommendations (add/remove) and save optimized versions.
-- `list_target_groups`: Inspect available target groups and tailoring guidelines.
-- `search_off_radar_jobs`: Search and filter curated openings.
-- `get_daily_digest`: Fetch personalized candidate digests.
-- `manage_job_subscription`: Subscribe to alert channels with regional/tech preferences.
+### 3. 🔌 Native Model Context Protocol (MCP `2026-07-28` Stateless Dual-Era) Server
+OffRadarJob exposes a stateless MCP `2026-07-28` server with full backward compatibility for `2025-*` and `2024-11-05` clients:
+- **Server Card**: `GET /.well-known/mcp/server-card.json` (`stateless: true`, `sessionManagement: "none"`).
+- **Stateless Discovery**: `server/discover`, `ttlMs`, `cacheScope: "public"`, `resultType: "complete"`, `MCP-Protocol-Version` headers, `-32022` on unsupported versions, and tool `annotations`.
+- **Payload & Round-Trip Optimization**: `batch_execute` (1..16 calls, per-item error isolation, fail-closed `read_only: true`), post-redaction dot-path `fields` projection (rejecting prototype & secret segments with `-32602`), and `compact: true`.
+- **Key Tools**: `query_market_analytics` (`rul-sqlite` WASM), `batch_execute`, `get_realtime_jd_ranking_report`, `optimize_cv_with_decision_api`, `list_target_groups`, `search_jobs`, `get_daily_digest`, `manage_job_subscription`, `rank_jobs_for_profile`, `save_candidate_profile`, `save_job_filter`, `list_new_match_alerts`.
+
+### 3b. 🧹 Automated D1 & Durable Object Housekeeping
+- `migrations/0025_analytics_and_housekeeping_indexes.sql` adds non-destructive indexes for analytics queries and bounded task pruning.
+- Daily cron invokes `runDatabaseHousekeeping()` to prune aged `crawl_logs`, `auth_sessions`, and **terminal-only** `crawl_tasks` (`completed`, `failed` — never `pending`, `queued`, or `running`).
+- `AdminAuthLimiter` and `MatchScanLimiter` Durable Objects automatically prune expired SQLite windows every 32 writes.
 
 ### 4. 📱 Dynamic Telegram Bot & Personal Auth
 - Fast interactive commands (`/jobs`, `/newgrad`, `/midwest`, `/cv`, `/status`).

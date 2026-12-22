@@ -919,6 +919,28 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       </div>
     </div>
 
+    <div id="market-analytics-strip" hidden style="margin: 12px 0 16px; padding: 14px 16px; border-radius: 12px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(56, 189, 248, 0.22); display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between;">
+      <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: center;">
+        <div>
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);">High-Conviction (80+)</div>
+          <div id="mi-high-conviction" style="font-size: 18px; font-weight: 700; color: #34d399;"></div>
+        </div>
+        <div>
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);">Avg Disclosed Salary</div>
+          <div id="mi-avg-salary" style="font-size: 18px; font-weight: 700; color: #38bdf8;"></div>
+        </div>
+        <div>
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);">Salary Bands</div>
+          <div id="mi-salary-bands" style="font-size: 12px; color: var(--text-main);"></div>
+        </div>
+        <div>
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);">Top Categories</div>
+          <div id="mi-top-categories" style="font-size: 12px; color: var(--text-main);"></div>
+        </div>
+      </div>
+      <div id="mi-engine-badge" style="font-size: 11px; padding: 4px 10px; border-radius: 999px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #7dd3fc;"></div>
+    </div>
+
     <div class="region-pills-bar">
       <div class="region-pill active" id="pill-all" onclick="setRegionFilter('all')">
         <span class="pill-dot" style="background: #38bdf8;"></span>
@@ -3792,6 +3814,48 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
     window.sendCvToDecisionOptimizer = sendCvToDecisionOptimizer;
     window.escapeHtml = escapeHtml;
 
+    async function fetchMarketAnalytics() {
+      try {
+        const res = await fetch('/api/analytics/market');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || !data.summary || !(data.summary.totalJobs > 0)) return;
+        const strip = document.getElementById('market-analytics-strip');
+        if (!strip) return;
+        const hcEl = document.getElementById('mi-high-conviction');
+        if (hcEl) hcEl.textContent = Number(data.summary.highConvictionCount || 0).toLocaleString('en-US');
+        const salEl = document.getElementById('mi-avg-salary');
+        if (salEl) {
+          const avg = Number(data.summary.averageDisclosedSalaryUsd || 0);
+          salEl.textContent = avg > 0 ? '$' + Math.round(avg / 1000) + 'k' : '—';
+        }
+        const bandsEl = document.getElementById('mi-salary-bands');
+        if (bandsEl && Array.isArray(data.salaryBands)) {
+          bandsEl.textContent = data.salaryBands
+            .filter((b) => b && b.count > 0)
+            .map((b) => b.label + ': ' + b.count)
+            .join(' · ') || '—';
+        }
+        const catsEl = document.getElementById('mi-top-categories');
+        if (catsEl && Array.isArray(data.byTechCategory)) {
+          catsEl.textContent = data.byTechCategory
+            .slice(0, 3)
+            .map((c) => String(c.key).replace(/_/g, ' ') + ' (' + c.count + ')')
+            .join(' · ') || '—';
+        }
+        const badgeEl = document.getElementById('mi-engine-badge');
+        if (badgeEl && data.telemetry) {
+          const ms = typeof data.telemetry.queryMs === 'number' ? data.telemetry.queryMs.toFixed(2) : '';
+          badgeEl.textContent = data.telemetry.engine === 'rul-sqlite-wasm'
+            ? 'rul-sqlite WASM v' + data.telemetry.version + (ms ? ' · ' + ms + ' ms' : '')
+            : 'analytics fallback';
+        }
+        strip.hidden = false;
+      } catch (err) {
+        console.warn('Market analytics fetch error:', err);
+      }
+    }
+
     async function loadData() {
       try {
         checkAuth();
@@ -3799,6 +3863,7 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
         if (!statJobsEl || !statJobsEl.innerText.trim() || statJobsEl.innerText.trim() === '—') {
           fetchStats();
         }
+        fetchMarketAnalytics();
 
         // Handle URL parameters (e.g. ?grade=new_grad or ?region=midwest)
         const urlParams = new URLSearchParams(window.location.search);

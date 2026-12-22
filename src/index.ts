@@ -14,7 +14,15 @@ import {
   LlmFeedbackRepository,
   UserSubscriptionRepository,
 } from "./db/repositories.js";
-import { McpServerHandler } from "./mcp/mcp-server.js";
+import { McpServerHandler, DEFAULT_MCP_PROTOCOL_VERSION } from "./mcp/mcp-server.js";
+import {
+  rulJobAnalyticsCache,
+  REGION_KEYS,
+  TECH_CATEGORY_KEYS,
+  type MarketAnalyticsQueryOptions,
+} from "./analytics/rul-job-analytics.js";
+import { RUL_SQLITE_ENGINE_HEADER } from "./analytics/rul-sqlite-runtime.js";
+import { runDatabaseHousekeeping } from "./services/db-housekeeping.js";
 import {
   AdminAuthLimiter,
   ADMIN_AUTH_MAX_FAILURES,
@@ -976,12 +984,86 @@ export default {
           targetGroupBreakdown: report.targetGroupBreakdown,
           trendingSkills: report.trendingSkills,
           topRankedJobs: topJobs.slice(0, limit),
+          analytics: report.analytics,
         };
       });
 
       return Response.json(data, {
         headers: {
           "Cache-Control": "public, max-age=60, s-maxage=180, stale-while-revalidate=300",
+          "X-Analytics-Engine": RUL_SQLITE_ENGINE_HEADER,
+        },
+      });
+    }
+
+    // 5b-2. API: Columnar Market Analytics powered by rul-sqlite v0.3.0 WASM
+    if (path === "/api/analytics/market" && request.method === "GET") {
+      const limit = parseBoundedInt(url.searchParams.get("limit"), 300, 10, 500);
+      const rawMinScore = url.searchParams.get("min_score");
+      const rawSalaryMin = url.searchParams.get("salary_min");
+      const rawSalaryMax = url.searchParams.get("salary_max");
+      const rawRegion = url.searchParams.get("region");
+      const rawTechCategory = url.searchParams.get("tech_category");
+
+      const queryOpts: MarketAnalyticsQueryOptions = {};
+      if (rawMinScore !== null && rawMinScore.trim() !== "") {
+        const parsed = Number(rawMinScore);
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+          return Response.json({ error: "Invalid min_score: must be a number between 0 and 100" }, { status: 400 });
+        }
+        queryOpts.minScore = parsed;
+      }
+      if (rawSalaryMin !== null && rawSalaryMin.trim() !== "") {
+        const parsed = Number(rawSalaryMin);
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2_000_000) {
+          return Response.json({ error: "Invalid salary_min: must be between 0 and 2000000" }, { status: 400 });
+        }
+        queryOpts.salaryMin = parsed;
+      }
+      if (rawSalaryMax !== null && rawSalaryMax.trim() !== "") {
+        const parsed = Number(rawSalaryMax);
+        if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 2_000_000) {
+          return Response.json({ error: "Invalid salary_max: must be between 1 and 2000000" }, { status: 400 });
+        }
+        queryOpts.salaryMax = parsed;
+      }
+      if (queryOpts.salaryMin !== undefined && queryOpts.salaryMax !== undefined && queryOpts.salaryMax <= queryOpts.salaryMin) {
+        return Response.json({ error: "Invalid salary range: salary_max must be greater than salary_min" }, { status: 400 });
+      }
+      if (rawRegion !== null && rawRegion.trim() !== "") {
+        if (!(REGION_KEYS as readonly string[]).includes(rawRegion)) {
+          return Response.json({ error: `Invalid region: must be one of ${REGION_KEYS.join(", ")}` }, { status: 400 });
+        }
+        queryOpts.region = rawRegion as (typeof REGION_KEYS)[number];
+      }
+      if (rawTechCategory !== null && rawTechCategory.trim() !== "") {
+        if (!(TECH_CATEGORY_KEYS as readonly string[]).includes(rawTechCategory)) {
+          return Response.json({ error: `Invalid tech_category: must be one of ${TECH_CATEGORY_KEYS.join(", ")}` }, { status: 400 });
+        }
+        queryOpts.techCategory = rawTechCategory as (typeof TECH_CATEGORY_KEYS)[number];
+      }
+
+      const cacheKey = `analytics:market:v1:${limit}:${queryOpts.minScore ?? ""}:${queryOpts.salaryMin ?? ""}:${queryOpts.salaryMax ?? ""}:${queryOpts.region ?? ""}:${queryOpts.techCategory ?? ""}`;
+      const data = await getOrSetKvCache(env, cacheKey, 120, async () => {
+        const jobsRes = await jobRepo.listPaged({ page: 1, limit, techOnly: true });
+        const companiesMap = await companyRepo.findByIds(jobsRes.items.map((j) => j.companyId));
+        const report = rerankerService.generateRealtimeReport(jobsRes.items, companiesMap);
+        const hasFilter = Object.keys(queryOpts).length > 0;
+        if (hasFilter) {
+          return rerankerService.analyzeScoredJobs(report.topRankedJobs, report.generatedAt, queryOpts);
+        }
+        return report.analytics ?? rerankerService.analyzeScoredJobs(report.topRankedJobs, report.generatedAt);
+      });
+
+      const engineHeader =
+        data.telemetry.engine === "rul-sqlite-wasm"
+          ? `rul-sqlite-wasm/${data.telemetry.version}`
+          : "fallback";
+
+      return Response.json(data, {
+        headers: {
+          "Cache-Control": "public, max-age=60, s-maxage=120, stale-while-revalidate=300",
+          "X-Analytics-Engine": engineHeader,
         },
       });
     }
@@ -2412,6 +2494,16 @@ export default {
     }
 
     // 10. MCP (Model Context Protocol) Endpoints for AI Agents (Cursor, Claude Desktop, Antigravity)
+    if (path === "/.well-known/mcp/server-card.json" && request.method === "GET") {
+      return Response.json(mcpHandler.getServerCard(url.origin), {
+        headers: {
+          "Cache-Control": "public, max-age=300",
+          "MCP-Protocol-Version": DEFAULT_MCP_PROTOCOL_VERSION,
+          "X-Analytics-Engine": RUL_SQLITE_ENGINE_HEADER,
+        },
+      });
+    }
+
     if (path === "/mcp" && request.method === "POST") {
       const user = await getAuthenticatedUser(request, userRepo, { allowQueryToken: env.MCP_ALLOW_QUERY_TOKEN === "true" });
       if (!user) {
@@ -2424,13 +2516,42 @@ export default {
               message: "Unauthorized. Send your token as an Authorization: Bearer orp_... header.",
             },
           },
-          { status: 401 }
+          { status: 401, headers: { "MCP-Protocol-Version": DEFAULT_MCP_PROTOCOL_VERSION } }
         );
       }
 
-      const body = (await request.json()) as any;
-      const res = await mcpHandler.handleJsonRpc(body, user);
-      return Response.json(res);
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json(
+          {
+            jsonrpc: "2.0",
+            id: null,
+            error: {
+              code: -32700,
+              message: "Parse error: invalid JSON body",
+            },
+          },
+          {
+            status: 400,
+            headers: {
+              "MCP-Protocol-Version": DEFAULT_MCP_PROTOCOL_VERSION,
+              "Cache-Control": "private, no-store",
+            },
+          }
+        );
+      }
+
+      const { response, protocolVersion } = await mcpHandler.handleJsonRpcWithMeta(body, user, {
+        headerProtocolVersion: request.headers.get("MCP-Protocol-Version"),
+      });
+      return Response.json(response, {
+        headers: {
+          "MCP-Protocol-Version": protocolVersion,
+          "Cache-Control": "private, no-store",
+        },
+      });
     }
 
     if (path === "/mcp/sse" && request.method === "GET") {
@@ -2927,6 +3048,7 @@ export default {
       }
 
       await jobRepo.updateStatus(jobId, body.status);
+      rulJobAnalyticsCache.invalidate();
       return Response.json({ success: true, id: jobId, status: body.status });
     }
 
@@ -2938,6 +3060,7 @@ export default {
       }
       const jobId = jobDeleteMatch[1]!;
       await jobRepo.delete(jobId);
+      rulJobAnalyticsCache.invalidate();
       return Response.json({ success: true, id: jobId, deleted: true });
     }
 
@@ -2947,6 +3070,7 @@ export default {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
 
+      rulJobAnalyticsCache.invalidate();
       const jobsRes = await jobRepo.listPaged({ page: 1, limit: 250, techOnly: true });
       const companiesMap = await companyRepo.findByIds(jobsRes.items.map((j) => j.companyId));
 
@@ -3901,6 +4025,26 @@ export default {
         } catch (matchError) {
           console.error("[DailyCronTrigger] Candidate match pass failed:", matchError);
         }
+
+        try {
+          const hk = await runDatabaseHousekeeping(env.DB);
+          if (hk.deletedLogs > 0 || hk.deletedSessions > 0 || hk.deletedTerminalTasks > 0) {
+            await logRepo.log({
+              id: `log_housekeeping_${Date.now()}`,
+              agentName: "db_housekeeping",
+              targetUrl: "cron://housekeeping",
+              status: "success",
+              durationMs: 0,
+              message: `Pruned ${hk.deletedLogs} logs, ${hk.deletedSessions} expired sessions, ${hk.deletedTerminalTasks} terminal tasks.`,
+              metadata: { ...hk },
+              createdAt: Date.now(),
+            });
+          }
+        } catch (hkErr) {
+          console.error("[DailyCronTrigger] Database housekeeping failed:", hkErr);
+        }
+
+        rulJobAnalyticsCache.invalidate();
 
         await logRepo.log({
           id: `log_daily_cron_${Date.now()}`,
