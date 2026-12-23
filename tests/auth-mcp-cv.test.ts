@@ -325,14 +325,30 @@ describe("Telegram Auth, CV Management & MCP Server Suite", () => {
       });
     });
 
-    it("should reject MCP request without authentication", async () => {
-      const req = new Request("http://localhost/mcp", {
+    it("should allow public tools/list without auth and reject private tools without authentication", async () => {
+      const publicReq = new Request("http://localhost/mcp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
       });
-      const res = await worker.fetch(req, tgEnv({ DB: db }), mockCtx);
-      expect(res.status).toBe(401);
+      const publicRes = await worker.fetch(publicReq, tgEnv({ DB: db }), mockCtx);
+      expect(publicRes.status).toBe(200);
+      expect(publicRes.headers.get("X-MCP-Auth-Mode")).toBe("anonymous");
+
+      const privateReq = new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "list_user_cvs", arguments: {} },
+        }),
+      });
+      const privateRes = await worker.fetch(privateReq, tgEnv({ DB: db }), mockCtx);
+      expect(privateRes.status).toBe(401);
+      const privateData = (await privateRes.json()) as { error?: { code?: number } };
+      expect(privateData.error?.code).toBe(-32001);
     });
 
     it("should respond to MCP initialize method with capabilities", async () => {

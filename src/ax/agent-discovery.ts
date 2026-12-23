@@ -40,8 +40,11 @@ export function renderLlmsTxt(origin: string): string {
 - \`GET ${base}/api/reports/realtime-jd-ranking\` — Continuous JD reranking pulse report with trending skills and embedded analytics.
 - \`GET ${base}/api/target-groups\` — Target employer archetypes for resume optimization.
 
-## MCP 2026-07-28 2-Call Recipe (Bearer Auth Required)
-Endpoint: \`POST ${base}/mcp\` with header \`Authorization: Bearer orp_...\` and \`MCP-Protocol-Version: 2026-07-28\`.
+## MCP 2026-07-28 2-Call Recipe (No Login Needed for Public Read-Only Tools)
+Endpoint: \`POST ${base}/mcp\` with header \`MCP-Protocol-Version: 2026-07-28\`.
+
+- **Public read-only (no auth required)**: \`initialize\`, \`server/discover\`, \`tools/list\`, \`prompts/list\`, \`prompts/get\`, \`search_jobs\`, \`get_job_details\`, \`list_companies\`, \`list_target_groups\`, \`get_realtime_jd_ranking_report\`, \`query_market_analytics\`, and \`batch_execute\` when every sub-call is public read-only.
+- **Personal / write tools (optional \`Authorization: Bearer orp_...\`)**: CV management, candidate profiles, filters, alerts, subscriptions, and feedback. Invalid credentials fail closed with \`401\`.
 
 1. Discover tools statelessly (no \`initialize\` required):
    \`{"jsonrpc":"2.0","id":1,"method":"server/discover"}\`
@@ -71,9 +74,10 @@ export function renderLlmsFullTxt(origin: string): string {
 - \`batch_execute\` supports 1..16 calls per round-trip with per-item error isolation and fail-closed \`read_only: true\`.
 
 ### All 18 MCP Tools
-- Read-only: \`search_jobs\`, \`get_job_details\`, \`list_companies\`, \`list_user_cvs\`, \`tailor_cv_for_job\`, \`get_daily_digest\`, \`get_realtime_jd_ranking_report\`, \`list_target_groups\`, \`rank_jobs_for_profile\`, \`list_new_match_alerts\`, \`query_market_analytics\`.
-- Mutating: \`save_cv_version\`, \`submit_llm_feedback\`, \`manage_job_subscription\`, \`optimize_cv_with_decision_api\`, \`save_candidate_profile\`, \`save_job_filter\`.
-- Orchestration: \`batch_execute\`.
+- Public read-only (no login required): \`search_jobs\`, \`get_job_details\`, \`list_companies\`, \`list_target_groups\`, \`get_realtime_jd_ranking_report\`, \`query_market_analytics\`.
+- Authenticated read-only (Bearer token required): \`list_user_cvs\`, \`tailor_cv_for_job\`, \`get_daily_digest\`, \`rank_jobs_for_profile\`, \`list_new_match_alerts\`.
+- Mutating (Bearer token required): \`save_cv_version\`, \`submit_llm_feedback\`, \`manage_job_subscription\`, \`optimize_cv_with_decision_api\`, \`save_candidate_profile\`, \`save_job_filter\`.
+- Orchestration: \`batch_execute\` (anonymous allowed only when every sub-call is in the public read-only set).
 
 ### Remote Work Taxonomy
 - \`all_remote\`: Any remote or hybrid role.
@@ -181,12 +185,35 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
           responses: { "200": { description: "MCP server card JSON" } },
         },
       },
+      "/mcp": {
+        post: {
+          summary: "MCP 2026-07-28 JSON-RPC endpoint (anonymous public read-only; optional Bearer token for personal/write tools)",
+          responses: {
+            "200": { description: "JSON-RPC 2.0 response" },
+            "401": { description: "Authentication required for private/write tool or invalid credentials" },
+          },
+        },
+      },
     },
   };
 }
 
 export function renderAgentsHtml(origin: string): string {
   const base = origin.replace(/\/+$/, "");
+  const publicMcpConfig = JSON.stringify(
+    {
+      mcpServers: {
+        "off-radar-jobs-public": {
+          url: `${base}/mcp`,
+          headers: {
+            "MCP-Protocol-Version": "2026-07-28",
+          },
+        },
+      },
+    },
+    null,
+    2
+  );
   const mcpConfig = JSON.stringify(
     {
       mcpServers: {
@@ -240,8 +267,16 @@ export function renderAgentsHtml(origin: string): string {
       </ul>
     </section>
 
+    <section class="card" aria-labelledby="public-mcp-heading">
+      <h2 id="public-mcp-heading">No-Login Public Read-Only MCP Config</h2>
+      <p style="color: var(--muted);">Works immediately with zero token for <code>server/discover</code>, <code>search_jobs</code>, <code>get_job_details</code>, <code>list_companies</code>, <code>list_target_groups</code>, <code>get_realtime_jd_ranking_report</code>, <code>query_market_analytics</code>, and public <code>batch_execute</code>.</p>
+      <pre id="mcp-public-cfg">${publicMcpConfig.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>
+      <button type="button" class="btn" onclick="navigator.clipboard?.writeText(document.getElementById('mcp-public-cfg').textContent).then(()=>{this.textContent='Copied!'})">Copy Public MCP Config</button>
+    </section>
+
     <section class="card" aria-labelledby="mcp-config-heading">
-      <h2 id="mcp-config-heading">MCP Client Config (Antigravity / Cursor / Claude Desktop)</h2>
+      <h2 id="mcp-config-heading">Authenticated MCP Client Config (Optional Bearer Token)</h2>
+      <p style="color: var(--muted);">Add your token to unlock personal CV, profile, alert, subscription, and feedback tools.</p>
       <pre id="mcp-cfg">${mcpConfig.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>
       <button type="button" class="btn" onclick="navigator.clipboard?.writeText(document.getElementById('mcp-cfg').textContent).then(()=>{this.textContent='Copied!'})">Copy MCP Config</button>
     </section>
