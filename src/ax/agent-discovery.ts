@@ -53,6 +53,13 @@ Endpoint: \`POST ${base}/mcp\` with header \`MCP-Protocol-Version: 2026-07-28\`.
 
 Supported remote_scope filters: ${REMOTE_SCOPE_FILTER_KEYS.join(", ")}.
 Supported employment_type filters: ${EMPLOYMENT_TYPE_KEYS.join(", ")}.
+
+## 100% Offline Local Stdio MCP + \`${RUL_SQLITE_ENGINE_HEADER}\`
+Run locally with zero login and zero network access:
+- \`npm run mcp:offline\` — Starts stdio JSON-RPC 2.0 MCP server with built-in verified remote directory + curated seed catalogue and vendored \`${RUL_SQLITE_ENGINE_HEADER}\`.
+- \`npm run mcp:offline -- --info\` — Prints dataset & WASM readiness JSON.
+- \`npm run mcp:offline -- --snapshot ./jobs.json\` — Loads an exported JSON snapshot (\`{ companies, jobs }\`, \`{ items }\`, or \`Job[]\`).
+- \`npm run mcp:offline -- --sqlite ./offradar.sqlite\` — Reads a local SQLite database read-only via \`node:sqlite\`.
 `;
 }
 
@@ -279,6 +286,14 @@ export function renderAgentsHtml(origin: string): string {
       <p style="color: var(--muted);">Add your token to unlock personal CV, profile, alert, subscription, and feedback tools.</p>
       <pre id="mcp-cfg">${mcpConfig.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>
       <button type="button" class="btn" onclick="navigator.clipboard?.writeText(document.getElementById('mcp-cfg').textContent).then(()=>{this.textContent='Copied!'})">Copy MCP Config</button>
+    </section>
+
+    <section class="card" aria-labelledby="offline-mcp-heading">
+      <h2 id="offline-mcp-heading">100% Offline Local Stdio MCP + rul-sqlite WASM</h2>
+      <p style="color: var(--muted);">Run locally with zero network and zero login using vendored <code>${RUL_SQLITE_ENGINE_HEADER}</code>, built-in remote directory snapshot, and optional local JSON/SQLite snapshots.</p>
+      <pre>npm run mcp:offline -- --info
+npm run mcp:offline -- --snapshot ./jobs.json
+npm run mcp:offline -- --sqlite ./offradar.sqlite</pre>
     </section>
 
     <section class="card" aria-labelledby="curl-heading">
