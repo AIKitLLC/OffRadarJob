@@ -2632,15 +2632,33 @@ export default {
     }
 
     if (path === "/mcp" && request.method === "POST") {
-      const user = await getAuthenticatedUser(request, userRepo, { allowQueryToken: env.MCP_ALLOW_QUERY_TOKEN === "true" });
-      if (!user) {
+      const allowQueryToken = env.MCP_ALLOW_QUERY_TOKEN === "true";
+      if (url.searchParams.has("token") && !allowQueryToken) {
         return Response.json(
           {
             jsonrpc: "2.0",
             id: null,
             error: {
               code: -32000,
-              message: "Unauthorized. Send your token as an Authorization: Bearer orp_... header.",
+              message: "Unauthorized. Query token authentication is disabled. Send Authorization: Bearer orp_... header.",
+            },
+          },
+          { status: 401, headers: { "MCP-Protocol-Version": DEFAULT_MCP_PROTOCOL_VERSION } }
+        );
+      }
+
+      const hasExplicitCredentials =
+        Boolean(request.headers.get("Authorization") || request.headers.get("x-api-token")) ||
+        (allowQueryToken && url.searchParams.has("token"));
+      const user = await getAuthenticatedUser(request, userRepo, { allowQueryToken });
+      if (hasExplicitCredentials && !user) {
+        return Response.json(
+          {
+            jsonrpc: "2.0",
+            id: null,
+            error: {
+              code: -32000,
+              message: "Unauthorized. Invalid or expired API token.",
             },
           },
           { status: 401, headers: { "MCP-Protocol-Version": DEFAULT_MCP_PROTOCOL_VERSION } }
@@ -2670,13 +2688,16 @@ export default {
         );
       }
 
-      const { response, protocolVersion } = await mcpHandler.handleJsonRpcWithMeta(body, user, {
+      const { response, protocolVersion, httpStatus } = await mcpHandler.handleJsonRpcWithMeta(body, user, {
         headerProtocolVersion: request.headers.get("MCP-Protocol-Version"),
       });
       return Response.json(response, {
+        status: httpStatus ?? 200,
         headers: {
           "MCP-Protocol-Version": protocolVersion,
-          "Cache-Control": "private, no-store",
+          "X-MCP-Auth-Mode": user ? "authenticated" : "anonymous",
+          "X-Analytics-Engine": RUL_SQLITE_ENGINE_HEADER,
+          "Cache-Control": user ? "private, no-store" : "no-store",
         },
       });
     }

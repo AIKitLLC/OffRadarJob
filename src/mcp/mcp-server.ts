@@ -66,6 +66,34 @@ export const MCP_SERVER_INFO = {
 
 export const MAX_BATCH_CALLS = 16;
 
+export const PUBLIC_READ_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
+  "search_jobs",
+  "get_job_details",
+  "list_companies",
+  "list_target_groups",
+  "get_realtime_jd_ranking_report",
+  "query_market_analytics",
+]);
+
+export const PUBLIC_JSONRPC_METHODS: ReadonlySet<string> = new Set([
+  "initialize",
+  "server/discover",
+  "tools/list",
+  "prompts/list",
+  "prompts/get",
+  "ping",
+]);
+
+export const ANONYMOUS_MCP_USER: User = {
+  id: "anonymous",
+  telegramId: "0",
+  firstName: "Guest",
+  username: "guest",
+  apiToken: "",
+  createdAt: 0,
+  updatedAt: 0,
+};
+
 export const READ_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
   "search_jobs",
   "get_job_details",
@@ -108,6 +136,7 @@ export interface McpRequestContext {
 export interface McpResponseWithMeta {
   response: Record<string, unknown>;
   protocolVersion: string;
+  httpStatus?: number;
 }
 
 /**
@@ -154,6 +183,10 @@ export class McpServerHandler {
       authentication: {
         type: "bearer",
         header: "Authorization",
+        required: false,
+        publicReadOnlyAccess: true,
+        publicReadOnlyTools: [...PUBLIC_READ_ONLY_MCP_TOOLS],
+        notes: "Discovery and public read-only tools work without authentication. Send Authorization: Bearer orp_... for personal CV, profile, alert, subscription, and feedback tools.",
       },
       documentation: {
         llmsTxt: `${base}/llms.txt`,
@@ -172,7 +205,7 @@ export class McpServerHandler {
 
   public async handleJsonRpc(
     requestBody: unknown,
-    user: User,
+    user: User | null,
     context?: McpRequestContext
   ): Promise<any> {
     const { response } = await this.handleJsonRpcWithMeta(requestBody, user, context);
@@ -181,7 +214,7 @@ export class McpServerHandler {
 
   public async handleJsonRpcWithMeta(
     requestBody: unknown,
-    user: User,
+    user: User | null,
     context?: McpRequestContext
   ): Promise<McpResponseWithMeta> {
     if (typeof requestBody !== "object" || requestBody === null || Array.isArray(requestBody)) {
@@ -288,6 +321,7 @@ export class McpServerHandler {
                 ttlMs: 300_000,
                 cacheScope: "public",
                 resultType: "complete",
+                publicReadOnlyTools: [...PUBLIC_READ_ONLY_MCP_TOOLS],
                 tools: this.getToolDefinitions(),
                 prompts: this.getPromptDefinitions(),
                 _meta: {
@@ -379,7 +413,11 @@ export class McpServerHandler {
           const promptName = params["name"] as string;
           const promptArgs = (params["arguments"] ?? {}) as Record<string, any>;
           try {
-            const promptContent = this.getPromptContent(promptName, promptArgs, user);
+            const promptContent = this.getPromptContent(
+              promptName,
+              promptArgs,
+              user ?? ANONYMOUS_MCP_USER
+            );
             return {
               protocolVersion,
               response: {
@@ -410,6 +448,67 @@ export class McpServerHandler {
               ? (params["arguments"] as Record<string, unknown>)
               : {};
 
+          if (user === null) {
+            if (toolName === "batch_execute") {
+              const calls = args["calls"];
+              if (!Array.isArray(calls) || calls.length === 0 || calls.length > MAX_BATCH_CALLS) {
+                return {
+                  protocolVersion,
+                  httpStatus: 200,
+                  response: {
+                    jsonrpc: "2.0",
+                    id,
+                    error: {
+                      code: -32602,
+                      message: `Invalid params: batch_execute requires 'calls' array with 1..${MAX_BATCH_CALLS} items`,
+                    },
+                  },
+                };
+              }
+              for (const item of calls) {
+                const subName =
+                  typeof item === "object" && item !== null && !Array.isArray(item)
+                    ? (item as Record<string, unknown>)["name"]
+                    : undefined;
+                if (
+                  typeof subName !== "string" ||
+                  subName === "batch_execute" ||
+                  !PUBLIC_READ_ONLY_MCP_TOOLS.has(subName)
+                ) {
+                  const displayName = typeof subName === "string" && subName ? subName : "unknown";
+                  return {
+                    protocolVersion,
+                    httpStatus: 401,
+                    response: {
+                      jsonrpc: "2.0",
+                      id,
+                      error: {
+                        code: -32001,
+                        message: `Authentication required for tool '${displayName}'. Public read-only tools work without login; send Authorization: Bearer orp_... for personal or write tools.`,
+                      },
+                    },
+                  };
+                }
+              }
+            } else if (typeof toolName !== "string" || !PUBLIC_READ_ONLY_MCP_TOOLS.has(toolName)) {
+              const displayName = typeof toolName === "string" && toolName ? toolName : "unknown";
+              return {
+                protocolVersion,
+                httpStatus: 401,
+                response: {
+                  jsonrpc: "2.0",
+                  id,
+                  error: {
+                    code: -32001,
+                    message: `Authentication required for tool '${displayName}'. Public read-only tools work without login; send Authorization: Bearer orp_... for personal or write tools.`,
+                  },
+                },
+              };
+            }
+          }
+
+          const effectiveUser = user ?? ANONYMOUS_MCP_USER;
+
           const rawFields = args["fields"] ?? meta["fields"];
           let fields: string[] | undefined;
           if (rawFields !== undefined) {
@@ -433,7 +532,7 @@ export class McpServerHandler {
             if (fields && fields.length > 0) {
               formatMcpToolOutput({}, { fields, compact });
             }
-            const result = await this.callTool(toolName, args as Record<string, any>, user);
+            const result = await this.callTool(toolName, args as Record<string, any>, effectiveUser);
             const formatted = formatMcpToolOutput(result, { fields, compact });
             return {
               protocolVersion,
@@ -502,7 +601,7 @@ export class McpServerHandler {
     const rawTools = [
       {
         name: "search_jobs",
-        description: "Search and filter unlisted & micro-company tech jobs from verified company career portals. Prioritizes US-Midwest tech hubs (Chicago, Indianapolis, Minneapolis, Madison, etc.) first. Free for authenticated MCP clients.",
+        description: "Search and filter unlisted & micro-company tech jobs from verified company career portals. Prioritizes US-Midwest tech hubs (Chicago, Indianapolis, Minneapolis, Madison, etc.) first. Public read-only tool: free and works without login.",
         inputSchema: {
           type: "object",
           properties: {

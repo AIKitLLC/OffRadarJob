@@ -55,6 +55,7 @@ Tailors candidate US resumes and CVs to match specific US job archetypes and tar
 OffRadarJob exposes a stateless MCP `2026-07-28` server with full backward compatibility for `2025-*` and `2024-11-05` clients:
 - **Server Card**: `GET /.well-known/mcp/server-card.json` (`stateless: true`, `sessionManagement: "none"`).
 - **Stateless Discovery**: `server/discover`, `ttlMs`, `cacheScope: "public"`, `resultType: "complete"`, `MCP-Protocol-Version` headers, `-32022` on unsupported versions, and tool `annotations`.
+- **No-Login Public Read-Only Access**: `initialize`, `server/discover`, `tools/list`, `prompts/list`, `prompts/get`, `search_jobs`, `get_job_details`, `list_companies`, `list_target_groups`, `get_realtime_jd_ranking_report`, `query_market_analytics`, and public `batch_execute` work on `POST /mcp` without a Bearer token. Invalid credentials and `?token=` (when disabled) still fail closed with `401`, and personal/write tools return `401` (`-32001`).
 - **Payload & Round-Trip Optimization**: `batch_execute` (1..16 calls, per-item error isolation, fail-closed `read_only: true`), post-redaction dot-path `fields` projection (rejecting prototype & secret segments with `-32602`), and `compact: true`.
 - **Key Tools**: `query_market_analytics` (`rul-sqlite` WASM), `batch_execute`, `get_realtime_jd_ranking_report`, `optimize_cv_with_decision_api`, `list_target_groups`, `search_jobs`, `get_daily_digest`, `manage_job_subscription`, `rank_jobs_for_profile`, `save_candidate_profile`, `save_job_filter`, `list_new_match_alerts`.
 
