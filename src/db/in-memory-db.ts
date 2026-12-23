@@ -203,6 +203,9 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
     if (q.includes("FROM companies")) {
       let rows = Array.from(this.db.tables.get("companies")!.values());
       if (sourcePolicyApplied(q)) rows = rows.filter(visibleCompany);
+      if (q.includes("COALESCE(discovery_source, '') <> 'remote_directory'")) {
+        rows = rows.filter(row => row["discovery_source"] !== "remote_directory");
+      }
       const wherePart = extractWhereClause(q);
       if (wherePart.includes("LIKE '%california%'") || wherePart.includes("LIKE '%, ca %'")) {
         rows = rows.filter((r) => detectUsRegion(null, String(r["location_hint"] ?? ""), null, false) === "west");

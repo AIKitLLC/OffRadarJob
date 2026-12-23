@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { DiscoveryAgent } from "../src/agents/discovery-agent.js";
 import { CompanyProfilerAgent } from "../src/agents/profiler-agent.js";
 import { CareerHunterAgent } from "../src/agents/career-hunter-agent.js";
@@ -187,6 +187,118 @@ describe("Decoupled Agent Pipeline Suite", () => {
       expect(rustJob?.applyType).toBe("email");
       expect(rustJob?.applyTarget).toContain("careers@tinysaas.dev");
       expect(rustJob?.contentHash).toBeDefined();
+    });
+  });
+
+  describe("Remote directory source #108", () => {
+    const seed = {
+      type: "DISCOVER_SEED" as const,
+      traceId: "remote_directory_test",
+      source: "remote_directory" as const,
+      sourceUrl: "https://tinysaas.dev/careers",
+      timestamp: 1,
+      retryCount: 0,
+    };
+
+    it("retains direct careers path through discovery, profile and extraction without replacing existing company data", async () => {
+      const profiler = new CompanyProfilerAgent(companyRepo, logRepo);
+      const original = await profiler.process({
+        type: "PROFILE_COMPANY", traceId: "old", domain: "tinysaas.dev",
+        originUrl: "https://tinysaas.dev", discoverySource: "manual", timestamp: 1, retryCount: 0,
+      });
+      expect(original.ok).toBe(true);
+      const saved = await companyRepo.findByDomain("tinysaas.dev");
+      if (!saved) throw new Error("missing fixture company");
+      await companyRepo.upsert({ ...saved, name: "Curated Name", tagline: "Curated tagline" });
+      const discovery = await new DiscoveryAgent(logRepo).process(seed);
+      expect(discovery.ok).toBe(true);
+      if (!discovery.ok || !discovery.value[0]) throw new Error("missing discovery message");
+      expect(discovery.value[0].directoryUrlHint).toBe(seed.sourceUrl);
+      const profile = await profiler.process(discovery.value[0]);
+      expect(profile.ok).toBe(true);
+      if (!profile.ok) throw profile.error;
+      expect(profile.value.companyId).toBe(saved.id);
+      expect(profile.value.candidateLinks[0]).toBe(seed.sourceUrl);
+      expect(profile.value.directoryHost).toBe("tinysaas.dev");
+      expect((await companyRepo.findByDomain("tinysaas.dev"))?.tagline).toBe("Curated tagline");
+      const hunt = await new CareerHunterAgent(careerPageRepo, logRepo).process(profile.value);
+      expect(hunt.ok).toBe(true);
+      if (!hunt.ok || !hunt.value[0]) throw new Error("missing career page");
+      expect(hunt.value[0].directoryHost).toBe("tinysaas.dev");
+      const extracted = await new JobExtractorAgent(jobRepo, logRepo).process(hunt.value[0]);
+      expect(extracted.ok).toBe(true);
+      if (!extracted.ok) throw extracted.error;
+      expect(extracted.value).toHaveLength(2);
+      expect(extracted.value.every(job => job.companyId === saved.id)).toBe(true);
+    });
+
+    it("does not treat a hosted ATS tenant or an unsafe host as an employer domain", async () => {
+      for (const sourceUrl of ["https://apply.workable.com/avantstay/", "https://127.0.0.1/jobs", "https://github.com./org/jobs", "https://example.com:8443/jobs"]) {
+        const result = await new DiscoveryAgent(logRepo).process({ ...seed, sourceUrl });
+        expect(result.ok).toBe(true);
+        if (!result.ok) throw result.error;
+        expect(result.value).toEqual([]);
+      }
+    });
+
+    it("rejects cross-employer redirects before a second fetch or company write", async () => {
+      const fetchMock = vi.fn(async () => new Response(null, { status: 302, headers: { location: "https://other-employer.example/careers" } }));
+      globalThis.fetch = fetchMock;
+      const result = await new CompanyProfilerAgent(companyRepo, logRepo).process({
+        type: "PROFILE_COMPANY", traceId: seed.traceId, domain: "tinysaas.dev",
+        originUrl: "https://tinysaas.dev", discoverySource: "remote_directory",
+        directoryUrlHint: seed.sourceUrl, timestamp: 1, retryCount: 0,
+      });
+      expect(result.ok).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(await companyRepo.findByDomain("tinysaas.dev")).toBeNull();
+    });
+
+    it("does not refresh a verified career page owned by a different company", async () => {
+      await careerPageRepo.upsert({
+        id: "owned-page", companyId: "other_company", url: seed.sourceUrl,
+        pageType: "internal_page", status: "active", lastCheckedAt: 123, createdAt: 123,
+      });
+      const result = await new CareerHunterAgent(careerPageRepo, logRepo).process({
+        type: "HUNT_CAREERS", traceId: seed.traceId, companyId: "remote_company",
+        domain: "tinysaas.dev", baseUrl: "https://tinysaas.dev", candidateLinks: [seed.sourceUrl],
+        directoryHost: "tinysaas.dev", timestamp: 1, retryCount: 0,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw result.error;
+      expect(result.value).toEqual([]);
+      expect((await careerPageRepo.findByUrl(seed.sourceUrl))?.lastCheckedAt).toBe(123);
+    });
+
+    it("fails closed before writing when a directory page has more than twenty jobs", async () => {
+      const html = Array.from({length: 250}, (_, i) =>
+        `<section><h2>Senior Software Engineer ${i}</h2><a href="/jobs/${i}">Apply now</a></section>`).join("");
+      globalThis.fetch = vi.fn(async () => new Response(html, {status: 200}));
+      const write = vi.spyOn(jobRepo, "upsert");
+      const result = await new JobExtractorAgent(jobRepo, logRepo).process({
+        type: "EXTRACT_JOBS", traceId: seed.traceId, companyId: "remote_company",
+        careerPageId: "page", careerPageUrl: seed.sourceUrl, pageType: "internal_page",
+        directoryHost: "tinysaas.dev", timestamp: 1, retryCount: 0,
+      });
+      expect(result.ok).toBe(false);
+      expect(write).not.toHaveBeenCalled();
+    });
+
+    it("rejects direct synchronous processing of the reserved directory source", async () => {
+      await expect(new PipelineOrchestrator(db).processSeedAsync(seed.sourceUrl, "remote_directory")).rejects.toThrow(/reserved/i);
+    });
+
+    it("blocks cross-employer redirects at extraction as well", async () => {
+      const fetchMock = vi.fn(async () => new Response(null, {status: 301, headers: { location: "https://other-employer.example/jobs" }}));
+      globalThis.fetch = fetchMock;
+      const result = await new JobExtractorAgent(jobRepo, logRepo).process({
+        type: "EXTRACT_JOBS", traceId: seed.traceId, companyId: "remote_company",
+        careerPageId: "page", careerPageUrl: seed.sourceUrl, pageType: "internal_page",
+        directoryHost: "tinysaas.dev", timestamp: 1, retryCount: 0,
+      });
+      expect(result.ok).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(await jobRepo.count()).toBe(0);
     });
   });
 

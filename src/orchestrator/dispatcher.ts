@@ -69,6 +69,7 @@ export class PipelineOrchestrator {
     jobs: Job[];
     logs: CrawlLog[];
   }> {
+    if (source === "remote_directory") throw new Error("Reserved remote directory source requires scheduled claim and queue");
     const traceId = `tr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const actualTaskId = taskId ?? `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 

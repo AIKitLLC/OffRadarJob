@@ -1,6 +1,7 @@
 import { Result, Ok, Err, CrawlLog } from "../types/domain.js";
 import { LogRepository } from "../db/repositories.js";
 import { isBlockedApplyHost } from "../services/apply-url-guard.js";
+import { isDirectoryEmployerUrl } from "../services/remote-directory-policy.js";
 
 const MAX_REDIRECT_HOPS = 5;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MB cap per fetched page
@@ -8,6 +9,7 @@ const MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MB cap per fetched page
 export interface FetchOptions {
   timeoutMs?: number;
   headers?: Record<string, string>;
+  directoryHost?: string | undefined;
 }
 
 function validateSafeFetchUrl(rawUrl: string): { ok: true; url: URL } | { ok: false; error: string } {
@@ -88,6 +90,7 @@ export abstract class BaseAgent {
     }
 
     const timeoutMs = options.timeoutMs ?? 8000;
+    const maxRedirects = options.directoryHost ? 1 : MAX_REDIRECT_HOPS;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const requestHeaders = {
@@ -105,7 +108,10 @@ export abstract class BaseAgent {
     try {
       let currentUrl = initialCheck.url.toString();
 
-      for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+      for (let hop = 0; hop <= maxRedirects; hop++) {
+        if (options.directoryHost && !isDirectoryEmployerUrl(currentUrl, options.directoryHost)) {
+          return Err(new Error("Remote directory employer URL or redirect rejected"));
+        }
         const response = await fetch(currentUrl, {
           signal: controller.signal,
           redirect: "manual",
@@ -118,8 +124,8 @@ export abstract class BaseAgent {
           if (!locationHeader) {
             return Err(new Error(`Redirect HTTP ${response.status} without Location header for URL: ${currentUrl}`));
           }
-          if (hop === MAX_REDIRECT_HOPS) {
-            return Err(new Error(`Exceeded maximum redirects (${MAX_REDIRECT_HOPS}) for URL: ${url}`));
+          if (hop === maxRedirects) {
+            return Err(new Error(`Exceeded maximum redirects (${maxRedirects}) for URL: ${url}`));
           }
           let nextUrl: string;
           try {
@@ -143,7 +149,7 @@ export abstract class BaseAgent {
         return await readBoundedResponseText(response, currentUrl);
       }
 
-      return Err(new Error(`Exceeded maximum redirects (${MAX_REDIRECT_HOPS}) for URL: ${url}`));
+      return Err(new Error(`Exceeded maximum redirects (${maxRedirects}) for URL: ${url}`));
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") {
         return Err(new Error(`Timeout after ${timeoutMs}ms fetching: ${url}`));

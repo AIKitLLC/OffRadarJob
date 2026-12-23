@@ -4,6 +4,7 @@ import { Result, Ok, Err, CareerPage, CareerPageType } from "../types/domain.js"
 import { HuntMessage, ExtractMessage } from "../types/queues.js";
 import { CareerPageRepository, LogRepository } from "../db/repositories.js";
 import { isCloudflareEmailProtectionUrl } from "../services/link-checker.js";
+import { isDirectoryEmployerUrl } from "../services/remote-directory-policy.js";
 
 const STANDARD_CAREER_PATHS = [
   "/careers",
@@ -64,7 +65,11 @@ export class CareerHunterAgent extends BaseAgent {
 
       let foundPagesCount = 0;
 
-      for (const targetUrl of targets) {
+      const directoryHost = msg.directoryHost;
+      const candidateTargets = directoryHost
+        ? [...targets].filter(url => isDirectoryEmployerUrl(url, directoryHost)).slice(0, 2)
+        : targets;
+      for (const targetUrl of candidateTargets) {
         if (isCloudflareEmailProtectionUrl(targetUrl)) {
           continue;
         }
@@ -85,7 +90,7 @@ export class CareerHunterAgent extends BaseAgent {
         await this.politeDelay(200, 400);
 
         const pageType = this.determinePageType(targetUrl);
-        const fetchResult = await this.safeFetch(targetUrl, { timeoutMs: 6000 });
+        const fetchResult = await this.safeFetch(targetUrl, { timeoutMs: 6000, directoryHost });
 
         if (!fetchResult.ok) {
           continue; // 404 or unreachable, move to next candidate
@@ -94,9 +99,10 @@ export class CareerHunterAgent extends BaseAgent {
         const html = fetchResult.value;
         const hasHiringSignals = this.verifyHiringSignals(html);
 
-        if (hasHiringSignals || pageType !== "internal_page") {
+        if (hasHiringSignals || (!directoryHost && pageType !== "internal_page")) {
           const now = Date.now();
           const existing = await this.careerPageRepo.findByUrl(targetUrl);
+          if (directoryHost && existing && existing.companyId !== msg.companyId) continue;
           const pageId = existing?.id ?? `page_${msg.companyId}_${Math.random().toString(36).substring(2, 8)}`;
 
           const careerPage: CareerPage = {
@@ -109,16 +115,19 @@ export class CareerHunterAgent extends BaseAgent {
             createdAt: existing?.createdAt ?? now,
           };
 
-          await this.careerPageRepo.upsert(careerPage);
+          await this.careerPageRepo.upsert(careerPage, Boolean(directoryHost));
+          const persistedPage = directoryHost ? await this.careerPageRepo.findByUrl(targetUrl) : careerPage;
+          if (!persistedPage || persistedPage.companyId !== msg.companyId) continue;
           foundPagesCount++;
 
           extractMessages.push({
             type: "EXTRACT_JOBS",
             traceId: msg.traceId,
             companyId: msg.companyId,
-            careerPageId: pageId,
+            careerPageId: persistedPage.id,
             careerPageUrl: targetUrl,
             pageType,
+            ...(directoryHost ? { directoryHost } : {}),
             timestamp: now,
             retryCount: 0,
           });

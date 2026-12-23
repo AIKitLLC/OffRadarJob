@@ -8,7 +8,7 @@ import { CareerPageTypeEnum } from "./domain.js";
 export const DiscoveryMessageSchema = z.object({
   type: z.literal("DISCOVER_SEED"),
   traceId: z.string().min(1),
-  source: z.enum(["manual", "seed_list", "hn_whoishiring", "github", "indie_hackers"]),
+  source: z.enum(["manual", "seed_list", "hn_whoishiring", "github", "indie_hackers", "remote_directory"]),
   sourceUrl: z.string().url(),
   domainHint: z.string().min(1).optional(),
   timestamp: z.number().int().positive(),
@@ -22,6 +22,7 @@ export const ProfileMessageSchema = z.object({
   domain: z.string().min(1),
   originUrl: z.string().url(),
   discoverySource: z.string(),
+  directoryUrlHint: z.string().url().optional(),
   timestamp: z.number().int().positive(),
   retryCount: z.number().int().nonnegative().default(0),
 });
@@ -34,6 +35,7 @@ export const HuntMessageSchema = z.object({
   domain: z.string().min(1),
   baseUrl: z.string().url(),
   candidateLinks: z.array(z.string().url()).default([]),
+  directoryHost: z.string().min(1).optional(),
   timestamp: z.number().int().positive(),
   retryCount: z.number().int().nonnegative().default(0),
 });
@@ -46,6 +48,7 @@ export const ExtractMessageSchema = z.object({
   careerPageId: z.string().min(1),
   careerPageUrl: z.string().url(),
   pageType: CareerPageTypeEnum,
+  directoryHost: z.string().min(1).optional(),
   timestamp: z.number().int().positive(),
   retryCount: z.number().int().nonnegative().default(0),
 });

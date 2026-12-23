@@ -3,6 +3,7 @@ import { Result, Ok, Err } from "../types/domain.js";
 import { DiscoveryMessage, ProfileMessage } from "../types/queues.js";
 import { LogRepository } from "../db/repositories.js";
 import { isIgnoredSourceDomain } from "../utils/source-policy.js";
+import { isDirectoryEmployerUrl } from "../services/remote-directory-policy.js";
 
 export class DiscoveryAgent extends BaseAgent {
   public readonly name = "discovery_agent";
@@ -42,6 +43,7 @@ export class DiscoveryAgent extends BaseAgent {
         return Ok([]);
       }
 
+      if (msg.source === "remote_directory" && !isDirectoryEmployerUrl(msg.sourceUrl, extractedDomain)) return Ok([]);
       const originUrl = `https://${extractedDomain}`;
       const profileMsg: ProfileMessage = {
         type: "PROFILE_COMPANY",
@@ -49,6 +51,7 @@ export class DiscoveryAgent extends BaseAgent {
         domain: extractedDomain,
         originUrl,
         discoverySource: msg.source,
+        ...(msg.source === "remote_directory" ? { directoryUrlHint: msg.sourceUrl } : {}),
         timestamp: Date.now(),
         retryCount: 0,
       };
