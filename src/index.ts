@@ -24,6 +24,20 @@ import {
 } from "./analytics/rul-job-analytics.js";
 import { RUL_SQLITE_ENGINE_HEADER } from "./analytics/rul-sqlite-runtime.js";
 import { runDatabaseHousekeeping } from "./services/db-housekeeping.js";
+import { RemoteFeedsHarvester } from "./harvesters/remote-feeds-harvester.js";
+import {
+  EMPLOYMENT_TYPE_KEYS,
+  REMOTE_SCOPE_FILTER_KEYS,
+  isValidEmploymentType,
+  isValidRemoteScopeFilter,
+} from "./utils/remote-classifier.js";
+import {
+  buildDiscoveryLinkHeader,
+  buildOpenApiSpec,
+  renderAgentsHtml,
+  renderLlmsFullTxt,
+  renderLlmsTxt,
+} from "./ax/agent-discovery.js";
 import {
   AdminAuthLimiter,
   ADMIN_AUTH_MAX_FAILURES,
@@ -85,6 +99,18 @@ import { DENYLISTED_ADMIN_TOKEN_HASHES } from "./admin-token-denylist.js";
 import { isBlockedApplyHost } from "./services/apply-url-guard.js";
 
 const CANONICAL_SITE_URL = "https://jobs.ai-kit.net";
+
+/**
+ * Resolves the canonical public origin for discovery documents.
+ * Requests arriving on a *.workers.dev origin (e.g. behind ai-kit-edge-proxy)
+ * advertise https://jobs.ai-kit.net while local/test origins keep url.origin.
+ */
+function resolvePublicOrigin(url: URL): string {
+  if (url.hostname.endsWith(".workers.dev")) {
+    return CANONICAL_SITE_URL;
+  }
+  return url.origin;
+}
 
 function parseBoundedInt(raw: string | null, fallback: number, min: number, max: number): number {
   if (raw === null || raw.trim() === "") return fallback;
@@ -720,16 +746,62 @@ export default {
       });
     }
 
+    if (path === "/llms.txt" && request.method === "GET") {
+      return new Response(renderLlmsTxt(resolvePublicOrigin(url)), {
+        headers: {
+          "Content-Type": "text/markdown; charset=utf-8",
+          "Cache-Control": "public, max-age=300, s-maxage=1800",
+          Link: buildDiscoveryLinkHeader(),
+        },
+      });
+    }
+
+    if (path === "/llms-full.txt" && request.method === "GET") {
+      return new Response(renderLlmsFullTxt(resolvePublicOrigin(url)), {
+        headers: {
+          "Content-Type": "text/markdown; charset=utf-8",
+          "Cache-Control": "public, max-age=300, s-maxage=1800",
+          Link: buildDiscoveryLinkHeader(),
+        },
+      });
+    }
+
+    if (path === "/openapi.json" && request.method === "GET") {
+      return Response.json(buildOpenApiSpec(resolvePublicOrigin(url)), {
+        headers: {
+          "Cache-Control": "public, max-age=300, s-maxage=1800",
+          Link: buildDiscoveryLinkHeader(),
+        },
+      });
+    }
+
+    if (path === "/agents.html" && request.method === "GET") {
+      return new Response(renderAgentsHtml(resolvePublicOrigin(url)), {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "public, max-age=300, s-maxage=1800",
+          "X-Content-Type-Options": "nosniff",
+          Link: buildDiscoveryLinkHeader(),
+        },
+      });
+    }
+
     if (path === "/sitemap.xml" && request.method === "GET") {
-      const xml = await getOrSetKvCache(env, "seo:sitemap:v1", 600, async () => {
+      const xml = await getOrSetKvCache(env, "seo:sitemap:v2", 600, async () => {
         const urls = [
           `${CANONICAL_SITE_URL}/`,
+          `${CANONICAL_SITE_URL}/agents.html`,
           `${CANONICAL_SITE_URL}/?region=midwest`,
           `${CANONICAL_SITE_URL}/?region=west`,
           `${CANONICAL_SITE_URL}/?region=northeast`,
           `${CANONICAL_SITE_URL}/?region=south`,
           `${CANONICAL_SITE_URL}/?region=mountain`,
           `${CANONICAL_SITE_URL}/?region=remote`,
+          `${CANONICAL_SITE_URL}/?remote_scope=all_remote`,
+          `${CANONICAL_SITE_URL}/?remote_scope=worldwide`,
+          `${CANONICAL_SITE_URL}/?remote_scope=us_only`,
+          `${CANONICAL_SITE_URL}/?remote_scope=hybrid`,
+          `${CANONICAL_SITE_URL}/?employment_type=contract`,
           `${CANONICAL_SITE_URL}/?seniority=entry`,
         ];
         const entries = urls
@@ -749,9 +821,9 @@ export default {
     }
 
     // Shared stats loader (KV-cached) used by /api/stats and the server-rendered dashboard.
+    // v10: adds remoteCount, worldwideCount, and regionalBreakdown.remote.
     // v9: public payload has no crawl logs. Operational logs stay on GET /api/admin/stats.
-    // v8 counted only open jobs; jobsCount matches the default /api/jobs total (tech roles).
-    const loadPublicStats = () => getOrSetKvCache(env, "api:stats:v9", 60, async () => {
+    const loadPublicStats = () => getOrSetKvCache(env, "api:stats:v10", 60, async () => {
       const [companiesCount, jobsCount, allOpenJobsCount, jobSummary, freshness] = await Promise.all([
         companyRepo.count(),
         jobRepo.count({ techOnly: true }),
@@ -765,6 +837,8 @@ export default {
         jobsCount,
         allOpenJobsCount,
         seniorCount: jobSummary.seniorCount,
+        remoteCount: jobSummary.remoteCount,
+        worldwideCount: jobSummary.worldwideCount,
         midwestPercent: midwestPct,
         regionalBreakdown: {
           midwest: jobSummary.midwestCount,
@@ -772,6 +846,7 @@ export default {
           northeast: jobSummary.northeastCount,
           south: jobSummary.southCount,
           mountain: jobSummary.mountainCount,
+          remote: jobSummary.remoteCount,
         },
         freshness: {
           ...freshness,
@@ -797,6 +872,7 @@ export default {
           "X-Content-Type-Options": "nosniff",
           "Referrer-Policy": "strict-origin-when-cross-origin",
           "X-Frame-Options": "DENY",
+          Link: buildDiscoveryLinkHeader(),
         },
       });
     }
@@ -891,11 +967,33 @@ export default {
       const techCategory = url.searchParams.get("tech_category") ?? undefined;
       const region = url.searchParams.get("region") ?? undefined;
       const state = url.searchParams.get("state") ?? undefined;
+      const rawRemoteScope = url.searchParams.get("remote_scope") ?? url.searchParams.get("work_mode");
+      const rawEmploymentType = url.searchParams.get("employment_type") ?? url.searchParams.get("job_type");
+      const remoteScope =
+        rawRemoteScope && rawRemoteScope !== "all" && isValidRemoteScopeFilter(rawRemoteScope)
+          ? rawRemoteScope
+          : undefined;
+      if (rawRemoteScope && rawRemoteScope !== "all" && !remoteScope) {
+        return Response.json(
+          { error: `Invalid remote_scope: must be one of ${REMOTE_SCOPE_FILTER_KEYS.join(", ")}` },
+          { status: 400 }
+        );
+      }
+      const employmentType =
+        rawEmploymentType && rawEmploymentType !== "all" && isValidEmploymentType(rawEmploymentType)
+          ? rawEmploymentType
+          : undefined;
+      if (rawEmploymentType && rawEmploymentType !== "all" && !employmentType) {
+        return Response.json(
+          { error: `Invalid employment_type: must be one of ${EMPLOYMENT_TYPE_KEYS.join(", ")}` },
+          { status: 400 }
+        );
+      }
       const search = url.searchParams.get("search") ?? url.searchParams.get("q") ?? undefined;
       const techOnlyParam = url.searchParams.get("tech_only");
       const techOnly = techOnlyParam === "false" ? false : true;
 
-      const cacheKey = `api:jobs:v7:p${page}:l${limit}:g${grade || "all"}:tc${techCategory || "all"}:r${region || "all"}:st${state || "all"}:s${search || ""}:to${techOnly ? 1 : 0}:paged${paged ? 1 : 0}`;
+      const cacheKey = `api:jobs:v8:p${page}:l${limit}:g${grade || "all"}:tc${techCategory || "all"}:r${region || "all"}:rs${remoteScope || "all"}:et${employmentType || "all"}:st${state || "all"}:s${search || ""}:to${techOnly ? 1 : 0}:paged${paged ? 1 : 0}`;
 
       const data = await getOrSetKvCache(env, cacheKey, 120, async () => {
         if (paged) {
@@ -905,6 +1003,8 @@ export default {
             grade,
             techCategory,
             region,
+            remoteScope,
+            employmentType,
             state,
             techOnly,
             search,
@@ -915,6 +1015,8 @@ export default {
           grade,
           techCategory,
           region,
+          remoteScope,
+          employmentType,
           techOnly,
           search,
         });
@@ -923,6 +1025,7 @@ export default {
       return Response.json(data, {
         headers: {
           "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
+          Link: buildDiscoveryLinkHeader(),
         },
       });
     }
@@ -962,6 +1065,7 @@ export default {
       return Response.json(data, {
         headers: {
           "Cache-Control": "public, max-age=30, s-maxage=120, stale-while-revalidate=300",
+          Link: buildDiscoveryLinkHeader(),
         },
       });
     }
@@ -1011,6 +1115,8 @@ export default {
       const rawSalaryMax = url.searchParams.get("salary_max");
       const rawRegion = url.searchParams.get("region");
       const rawTechCategory = url.searchParams.get("tech_category");
+      const rawRemoteScope = url.searchParams.get("remote_scope");
+      const rawEmploymentType = url.searchParams.get("employment_type");
 
       const queryOpts: MarketAnalyticsQueryOptions = {};
       if (rawMinScore !== null && rawMinScore.trim() !== "") {
@@ -1049,8 +1155,20 @@ export default {
         }
         queryOpts.techCategory = rawTechCategory as (typeof TECH_CATEGORY_KEYS)[number];
       }
+      if (rawRemoteScope !== null && rawRemoteScope.trim() !== "") {
+        if (!isValidRemoteScopeFilter(rawRemoteScope)) {
+          return Response.json({ error: `Invalid remote_scope: must be one of ${REMOTE_SCOPE_FILTER_KEYS.join(", ")}` }, { status: 400 });
+        }
+        queryOpts.remoteScope = rawRemoteScope;
+      }
+      if (rawEmploymentType !== null && rawEmploymentType.trim() !== "") {
+        if (!isValidEmploymentType(rawEmploymentType)) {
+          return Response.json({ error: `Invalid employment_type: must be one of ${EMPLOYMENT_TYPE_KEYS.join(", ")}` }, { status: 400 });
+        }
+        queryOpts.employmentType = rawEmploymentType;
+      }
 
-      const cacheKey = `analytics:market:v1:${limit}:${queryOpts.minScore ?? ""}:${queryOpts.salaryMin ?? ""}:${queryOpts.salaryMax ?? ""}:${queryOpts.region ?? ""}:${queryOpts.techCategory ?? ""}`;
+      const cacheKey = `analytics:market:v2:${limit}:${queryOpts.minScore ?? ""}:${queryOpts.salaryMin ?? ""}:${queryOpts.salaryMax ?? ""}:${queryOpts.region ?? ""}:${queryOpts.techCategory ?? ""}:${queryOpts.remoteScope ?? ""}:${queryOpts.employmentType ?? ""}`;
       const data = await getOrSetKvCache(env, cacheKey, 120, async () => {
         const jobsRes = await jobRepo.listPaged({ page: 1, limit, techOnly: true });
         const companiesMap = await companyRepo.findByIds(jobsRes.items.map((j) => j.companyId));
@@ -1071,6 +1189,7 @@ export default {
         headers: {
           "Cache-Control": "public, max-age=60, s-maxage=120, stale-while-revalidate=300",
           "X-Analytics-Engine": engineHeader,
+          Link: buildDiscoveryLinkHeader(),
         },
       });
     }
@@ -2502,11 +2621,12 @@ export default {
 
     // 10. MCP (Model Context Protocol) Endpoints for AI Agents (Cursor, Claude Desktop, Antigravity)
     if (path === "/.well-known/mcp/server-card.json" && request.method === "GET") {
-      return Response.json(mcpHandler.getServerCard(url.origin), {
+      return Response.json(mcpHandler.getServerCard(resolvePublicOrigin(url)), {
         headers: {
           "Cache-Control": "public, max-age=300",
           "MCP-Protocol-Version": DEFAULT_MCP_PROTOCOL_VERSION,
           "X-Analytics-Engine": RUL_SQLITE_ENGINE_HEADER,
+          Link: buildDiscoveryLinkHeader(),
         },
       });
     }
@@ -3215,6 +3335,38 @@ export default {
         const msg = err instanceof Error ? err.message : String(err);
         return Response.json({ error: msg }, { status: 500 });
       }
+    }
+
+    // 15d. Admin API: Harvest All-Type Remote Jobs (Remotive & Arbeitnow) — True Async 202
+    if (path === "/api/admin/harvest/remote" && request.method === "POST") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const body = (await request.json().catch(() => ({}))) as { limit?: unknown };
+      const rawLimit = typeof body.limit === "number" && Number.isFinite(body.limit) ? body.limit : 40;
+      const limit = Math.min(Math.max(Math.round(rawLimit), 5), 100);
+      const harvester = new RemoteFeedsHarvester();
+
+      ctx.waitUntil(
+        (async () => {
+          const jobs = await harvester.harvestAll(limit);
+          await harvester.ingestIntoDatabase(env.DB, jobs);
+          rulJobAnalyticsCache.invalidate();
+        })().catch((err) => {
+          console.error("[AdminHarvestRemote] Background remote feed harvest failed:", err);
+        })
+      );
+
+      return Response.json(
+        {
+          success: true,
+          source: "remote_feeds",
+          limitPerFeed: limit,
+          status: "accepted",
+          message: `Dispatched background harvest for up to ${limit} remote roles per feed (Remotive & Arbeitnow).`,
+        },
+        { status: 202 }
+      );
     }
 
     // 15c. Admin API: Harvest Cross-Industry US SMBs

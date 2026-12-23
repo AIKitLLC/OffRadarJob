@@ -210,6 +210,17 @@ export const JobSchema = z.object({
   linkStatus: z.string().optional(),
   isMidwest: z.boolean().optional(),
   usRegion: UsRegionEnum.optional(),
+  remoteCategory: z.enum([
+    "worldwide",
+    "us_only",
+    "americas",
+    "emea_eu",
+    "apac",
+    "timezone_bound",
+    "hybrid",
+    "onsite",
+  ]).optional(),
+  isAsyncFriendly: z.boolean().optional(),
 });
 export type Job = z.infer<typeof JobSchema>;
 
@@ -519,6 +530,8 @@ export interface MarketAnalyticsSummary {
   byTechCategory: MarketBreakdownBucket[];
   bySeniority: MarketBreakdownBucket[];
   byTargetGroup: MarketBreakdownBucket[];
+  byRemoteScope: MarketBreakdownBucket[];
+  byEmploymentType: MarketBreakdownBucket[];
   salaryBands: MarketRangeBucket[];
   scoreBands: MarketRangeBucket[];
   filtered?: {

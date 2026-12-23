@@ -61,6 +61,8 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
   <title>OffRadarJob — US Micro-Company &amp; Startup Tech Jobs (All 50 States + Midwest Priority)</title>
   <meta name="description" content="Discover direct-hire US software engineering, AI, and startup roles across all 50 US states, DC, and remote-US teams — with USD salary transparency, work authorization signals, and ATS resume tailoring.">
   <link rel="canonical" href="https://jobs.ai-kit.net/">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM and AI Agent Guide">
+  <link rel="describedby" type="application/json" href="/.well-known/mcp/server-card.json" title="MCP 2026-07-28 Server Card">
   <meta property="og:title" content="OffRadarJob — US Boutique Startup &amp; Tech Jobs">
   <meta property="og:description" content="Direct-hire US tech roles across all 50 states, DC, and remote-US startups with USD compensation and US ATS resume optimization.">
   <meta property="og:url" content="https://jobs.ai-kit.net/">
@@ -361,6 +363,133 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       display: inline-block;
     }
     .tag-remote { background: rgba(168, 85, 247, 0.2); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.4); font-weight: 600; }
+    .tag-worldwide { background: rgba(14, 165, 233, 0.18); color: #7dd3fc; border: 1px solid rgba(14, 165, 233, 0.4); font-weight: 600; }
+    .tag-hybrid { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.4); font-weight: 600; }
+    .tag-async { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); font-weight: 600; }
+    .tag-emp { background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3); }
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 8px;
+      z-index: 9999;
+      padding: 10px 16px;
+      border-radius: 8px;
+      background: #0284c7;
+      color: #fff;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .skip-link:focus { left: 16px; }
+    :focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+    button.region-pill {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+      min-height: 40px;
+    }
+    .agent-link {
+      text-decoration: none;
+      color: #7dd3fc;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 12px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 8px;
+      background: rgba(56, 189, 248, 0.1);
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .agent-link:hover { background: rgba(56, 189, 248, 0.2); }
+    .remote-chips-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0 0 18px;
+      align-items: center;
+    }
+    .remote-chip {
+      border: 1px solid var(--card-border);
+      background: rgba(15, 23, 42, 0.72);
+      color: #cbd5e1;
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 36px;
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+    .remote-chip:hover { border-color: rgba(56, 189, 248, 0.55); color: #f8fafc; }
+    .remote-chip.active, .remote-chip[aria-pressed="true"] {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: #38bdf8;
+      color: #e0f2fe;
+    }
+    .filter-summary-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 0 0 14px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--card-border);
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .active-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #bae6fd;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .action-chip-btn {
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--card-border);
+      background: rgba(15, 23, 42, 0.7);
+      color: #cbd5e1;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 36px;
+    }
+    .action-chip-btn:hover { border-color: rgba(56, 189, 248, 0.55); color: #f8fafc; }
+    .action-chip-btn.saved {
+      border-color: #f59e0b;
+      background: rgba(245, 158, 11, 0.18);
+      color: #fde68a;
+    }
+    .skeleton-card {
+      height: 112px;
+      border-radius: 12px;
+      border: 1px solid var(--card-border);
+      background: linear-gradient(90deg, rgba(19,27,46,0.9) 25%, rgba(30,41,69,0.95) 50%, rgba(19,27,46,0.9) 75%);
+      background-size: 200% 100%;
+      animation: skeletonShimmer 1.4s ease-in-out infinite;
+    }
+    @keyframes skeletonShimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
     .tag-salary { background: rgba(245, 158, 11, 0.1); color: var(--warning); }
     .apply-btn {
       white-space: nowrap;
@@ -875,13 +1004,15 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
   </style>
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Skip to job listings</a>
   <div class="container">
     <header>
       <div class="brand">
         <h1><span>🎯</span> OffRadarJob Gatherer</h1>
-        <p>Decoupled Cloudflare Agent Pipeline for Micro-Companies & Unlisted Tech Jobs</p>
+        <p>Direct-Hire Micro-Companies, US Hubs &amp; All-Type Remote Jobs</p>
       </div>
       <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <a href="/agents.html" class="agent-link">🤖 AI Agents / MCP</a>
         <div id="auth-section" style="display: flex; align-items: center; gap: 8px;">
           <!-- Populated by JS -->
         </div>
@@ -892,6 +1023,7 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
         </div>
       </div>
     </header>
+    <main id="main-content">
 
     <div class="midwest-banner">
       <div class="midwest-banner-text">
@@ -937,49 +1069,91 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
           <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);">Top Categories</div>
           <div id="mi-top-categories" style="font-size: 12px; color: var(--text-main);"></div>
         </div>
+        <div>
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);">Remote Roles</div>
+          <div id="mi-remote-count" style="font-size: 18px; font-weight: 700; color: #c084fc;"></div>
+        </div>
       </div>
       <div id="mi-engine-badge" style="font-size: 11px; padding: 4px 10px; border-radius: 999px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #7dd3fc;"></div>
     </div>
 
-    <div class="region-pills-bar">
-      <div class="region-pill active" id="pill-all" onclick="setRegionFilter('all')">
+    <div class="region-pills-bar" role="group" aria-label="Filter by region">
+      <button type="button" class="region-pill active" id="pill-all" aria-pressed="true" onclick="setRegionFilter('all')">
         <span class="pill-dot" style="background: #38bdf8;"></span>
         <span>All US: <strong id="stat-reg-all">${hasStats ? ssrCount(stats!.jobsCount) : ""}</strong></span>
-      </div>
-      <div class="region-pill" id="pill-midwest" onclick="setRegionFilter('midwest')">
+      </button>
+      <button type="button" class="region-pill" id="pill-remote" aria-pressed="false" onclick="setRemoteScopeChip('all_remote')">
+        <span class="pill-dot" style="background: #a855f7;"></span>
+        <span>🌐 All Remote<strong id="stat-reg-remote"></strong></span>
+      </button>
+      <button type="button" class="region-pill" id="pill-midwest" aria-pressed="false" onclick="setRegionFilter('midwest')">
         <span class="pill-dot" style="background: #f43f5e;"></span>
         <span>📍 Midwest: <strong id="stat-reg-midwest">${ssrCount(rb?.midwest)}</strong></span>
-      </div>
-      <div class="region-pill" id="pill-west" onclick="setRegionFilter('west')">
+      </button>
+      <button type="button" class="region-pill" id="pill-west" aria-pressed="false" onclick="setRegionFilter('west')">
         <span class="pill-dot" style="background: #10b981;"></span>
         <span>🌲 West: <strong id="stat-reg-west">${ssrCount(rb?.west)}</strong></span>
-      </div>
-      <div class="region-pill" id="pill-northeast" onclick="setRegionFilter('northeast')">
+      </button>
+      <button type="button" class="region-pill" id="pill-northeast" aria-pressed="false" onclick="setRegionFilter('northeast')">
         <span class="pill-dot" style="background: #6366f1;"></span>
         <span>🗽 Northeast: <strong id="stat-reg-northeast">${ssrCount(rb?.northeast)}</strong></span>
-      </div>
-      <div class="region-pill" id="pill-south" onclick="setRegionFilter('south')">
+      </button>
+      <button type="button" class="region-pill" id="pill-south" aria-pressed="false" onclick="setRegionFilter('south')">
         <span class="pill-dot" style="background: #f59e0b;"></span>
         <span>☀️ South: <strong id="stat-reg-south">${ssrCount(rb?.south)}</strong></span>
-      </div>
-      <div class="region-pill" id="pill-mountain" onclick="setRegionFilter('mountain')">
+      </button>
+      <button type="button" class="region-pill" id="pill-mountain" aria-pressed="false" onclick="setRegionFilter('mountain')">
         <span class="pill-dot" style="background: #06b6d4;"></span>
         <span>🏔️ Mountain: <strong id="stat-reg-mountain">${ssrCount(rb?.mountain)}</strong></span>
-      </div>
+      </button>
+    </div>
+
+    <div class="remote-chips-bar" role="group" aria-label="Remote work types">
+      <button type="button" class="remote-chip" data-remote-chip="all_remote" aria-pressed="false" onclick="setRemoteScopeChip('all_remote')">🌐 All Remote</button>
+      <button type="button" class="remote-chip" data-remote-chip="worldwide" aria-pressed="false" onclick="setRemoteScopeChip('worldwide')">🌍 Worldwide / Anywhere</button>
+      <button type="button" class="remote-chip" data-remote-chip="us_only" aria-pressed="false" onclick="setRemoteScopeChip('us_only')">🇺🇸 Remote US</button>
+      <button type="button" class="remote-chip" data-remote-chip="americas" aria-pressed="false" onclick="setRemoteScopeChip('americas')">🌎 Americas</button>
+      <button type="button" class="remote-chip" data-remote-chip="emea_eu" aria-pressed="false" onclick="setRemoteScopeChip('emea_eu')">🇪🇺 EMEA / Europe</button>
+      <button type="button" class="remote-chip" data-remote-chip="apac" aria-pressed="false" onclick="setRemoteScopeChip('apac')">🌏 APAC</button>
+      <button type="button" class="remote-chip" data-remote-chip="timezone_bound" aria-pressed="false" onclick="setRemoteScopeChip('timezone_bound')">🕒 Timezone-Bound</button>
+      <button type="button" class="remote-chip" data-remote-chip="hybrid" aria-pressed="false" onclick="setRemoteScopeChip('hybrid')">🔀 Hybrid</button>
+      <button type="button" class="remote-chip" data-emp-chip="contract" aria-pressed="false" onclick="toggleEmploymentChip('contract')">📝 Contract / Freelance</button>
+      <button type="button" class="remote-chip" data-emp-chip="part-time" aria-pressed="false" onclick="toggleEmploymentChip('part-time')">⏰ Part-Time</button>
+      <button type="button" class="remote-chip" id="toggle-nontech-btn" aria-pressed="false" onclick="toggleIncludeNonTech()">✨ Include Non-Tech</button>
     </div>
 
     ${seedIngest}
 
-    <div class="filter-bar">
-      <div class="nav-tabs">
-        <button class="tab-btn active" onclick="switchTab('jobs')">Gathered Tech Jobs</button>
-        <button class="tab-btn" onclick="switchTab('companies')">Micro-Companies Directory</button>
-        <button class="tab-btn" onclick="switchTab('rerank')">⚡ Real-time JD Ranking & Decision CV</button>
+    <section class="filter-bar" aria-label="Job filters">
+      <div class="nav-tabs" role="tablist" aria-label="Dashboard sections">
+        <button type="button" role="tab" aria-selected="true" aria-controls="tab-jobs" class="tab-btn active" onclick="switchTab('jobs')">Gathered Tech Jobs</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="tab-companies" class="tab-btn" onclick="switchTab('companies')">Micro-Companies Directory</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="tab-rerank" class="tab-btn" onclick="switchTab('rerank')">⚡ Real-time JD Ranking &amp; Decision CV</button>
       </div>
       <div class="filter-controls">
-        <input type="text" id="search-input" placeholder="🔍 Search roles, tech, or companies..." class="region-select" style="min-width: 250px;" oninput="onSearchInput()" />
-        <button type="button" id="quick-newgrad-btn" class="region-select" onclick="toggleNewGradFilter()" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">🎓 New Grad 2026/2027</button>
-        <select id="grade-filter" class="region-select" onchange="applyFilters()">
+        <input type="text" id="search-input" aria-label="Search roles, skills, or companies" placeholder="🔍 Search roles, tech, or companies... (press /)" class="region-select" style="min-width: 250px;" oninput="onSearchInput()" />
+        <button type="button" id="quick-newgrad-btn" class="region-select" aria-pressed="false" onclick="toggleNewGradFilter()" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">🎓 New Grad 2026/2027</button>
+        <select id="remote-scope-filter" aria-label="Filter by remote work type" class="region-select" onchange="applyFilters()">
+          <option value="all">🌐 All Work Modes</option>
+          <option value="all_remote">🌐 All Remote &amp; Hybrid</option>
+          <option value="worldwide">🌍 Worldwide / Anywhere</option>
+          <option value="us_only">🇺🇸 Remote US Only</option>
+          <option value="americas">🌎 Remote Americas</option>
+          <option value="emea_eu">🇪🇺 Remote EMEA / Europe</option>
+          <option value="apac">🌏 Remote APAC / Asia</option>
+          <option value="timezone_bound">🕒 Timezone-Bound Remote</option>
+          <option value="hybrid">🔀 Hybrid / Flexible</option>
+          <option value="onsite">🏢 On-site / In-Office</option>
+        </select>
+        <select id="employment-type-filter" aria-label="Filter by employment type" class="region-select" onchange="applyFilters()">
+          <option value="all">💼 All Job Types</option>
+          <option value="full-time">Full-Time</option>
+          <option value="part-time">Part-Time</option>
+          <option value="contract">Contract / Freelance</option>
+          <option value="internship">Internship</option>
+          <option value="other">Other</option>
+        </select>
+        <select id="grade-filter" aria-label="Filter by seniority level" class="region-select" onchange="applyFilters()">
           <option value="all">🎓 All Grades / Seniority</option>
           <option value="founding">🚀 Founding / Principal</option>
           <option value="lead">👑 Lead / Staff</option>
@@ -1090,9 +1264,9 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
           </optgroup>
         </select>
       </div>
-    </div>
+    </section>
 
-    <div id="tab-jobs" class="tab-content active">
+    <div id="tab-jobs" class="tab-content active" role="tabpanel">
       <!-- Candidate Proactive Notification Banner -->
       <div id="subscription-banner" class="subscription-banner">
         <div class="sub-banner-content">
@@ -1103,12 +1277,25 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
           </div>
         </div>
         <div class="sub-banner-actions" id="sub-banner-actions">
-          <button class="btn-sub-action" onclick="toggleDashboardSubscription()">⚡ Subscribe via Telegram</button>
+          <button type="button" class="btn-sub-action" onclick="toggleDashboardSubscription()">⚡ Subscribe via Telegram</button>
+        </div>
+      </div>
+
+      <div id="filter-summary-bar" class="filter-summary-bar" aria-live="polite">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+          <span id="filter-results-summary">Loading open roles...</span>
+          <span id="active-filter-chips" style="display: inline-flex; flex-wrap: wrap; gap: 6px;"></span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button type="button" id="saved-only-btn" class="action-chip-btn" aria-pressed="false" onclick="toggleSavedFilter()">☆ Saved (<span id="saved-count">0</span>)</button>
+          <button type="button" id="clear-filters-btn" class="action-chip-btn" hidden onclick="clearAllFilters()">Clear all filters</button>
         </div>
       </div>
 
       <div id="jobs-container" class="job-list">
-        <p style="color: var(--text-muted); padding: 32px; text-align: center;">Loading gathered tech jobs...</p>
+        <div class="skeleton-card" aria-hidden="true"></div>
+        <div class="skeleton-card" aria-hidden="true"></div>
+        <div class="skeleton-card" aria-hidden="true"></div>
       </div>
       <div id="jobs-pagination" class="pagination-bar"></div>
     </div>
@@ -1405,7 +1592,7 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       </div>
 
       <div style="background: rgba(168, 85, 247, 0.08); border: 1px solid rgba(168, 85, 247, 0.25); border-radius: 8px; padding: 12px; font-size: 12px; color: #d8b4fe; line-height: 1.6;">
-        <strong>9 Enabled AI Tools & Daily Briefing Prompts</strong>: <code>search_jobs</code>, <code>get_job_details</code>, <code>list_companies</code>, <code>list_user_cvs</code>, <code>tailor_cv_for_job</code>, <code>save_cv_version</code>, <code>submit_llm_feedback</code>, <span style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; padding: 2px 6px; border-radius: 4px; font-weight: 700;">🌅 get_daily_digest</span>, and <span style="background: rgba(16, 185, 129, 0.2); color: #34d399; padding: 2px 6px; border-radius: 4px; font-weight: 700;">🔔 manage_job_subscription</span>.
+        <strong>18 Enabled MCP 2026-07-28 Tools</strong> (stateless, server card at <code>/.well-known/mcp/server-card.json</code>, guide at <a href="/agents.html" style="color: #7dd3fc;">/agents.html</a>): <code>search_jobs</code> (with <code>remote_scope</code>, <code>employment_type</code>, <code>include_non_tech</code>), <code>query_market_analytics</code> (<code>rul-sqlite</code> v0.3.0 WASM), <code>batch_execute</code>, <code>get_job_details</code>, <code>list_companies</code>, <code>list_user_cvs</code>, <code>tailor_cv_for_job</code>, <code>save_cv_version</code>, <code>submit_llm_feedback</code>, <code>get_daily_digest</code>, <code>manage_job_subscription</code>, <code>get_realtime_jd_ranking_report</code>, <code>optimize_cv_with_decision_api</code>, <code>list_target_groups</code>, <code>rank_jobs_for_profile</code>, <code>save_candidate_profile</code>, <code>save_job_filter</code>, and <code>list_new_match_alerts</code>.
       </div>
 
       <!-- AI System Prompt & Proactive Feedback Protocol -->
@@ -1869,6 +2056,196 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
     let compsPagination = { page: 1, limit: 30, total: 0, totalPages: 1 };
     let searchDebounceTimer = null;
     let companiesLoaded = false;
+    let includeNonTech = false;
+    let savedOnlyMode = false;
+    let lastLoadedJobs = [];
+    const SAVED_JOBS_STORAGE_KEY = 'offradar_saved_jobs_v1';
+
+    function getSavedJobIds() {
+      try {
+        const raw = localStorage.getItem(SAVED_JOBS_STORAGE_KEY);
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function setSavedJobIds(ids) {
+      try {
+        localStorage.setItem(SAVED_JOBS_STORAGE_KEY, JSON.stringify(ids));
+      } catch {}
+      updateSavedCountUi();
+    }
+
+    function updateSavedCountUi() {
+      const countEl = document.getElementById('saved-count');
+      if (countEl) countEl.textContent = String(getSavedJobIds().length);
+    }
+
+    function toggleSaveJob(jobId) {
+      const ids = getSavedJobIds();
+      const idx = ids.indexOf(jobId);
+      if (idx >= 0) ids.splice(idx, 1);
+      else ids.unshift(jobId);
+      setSavedJobIds(ids);
+      renderJobsList(lastLoadedJobs);
+    }
+
+    function toggleSavedFilter() {
+      savedOnlyMode = !savedOnlyMode;
+      const btn = document.getElementById('saved-only-btn');
+      if (btn) {
+        btn.setAttribute('aria-pressed', savedOnlyMode ? 'true' : 'false');
+        btn.classList.toggle('saved', savedOnlyMode);
+        btn.innerHTML = (savedOnlyMode ? '★' : '☆') + ' Saved (<span id="saved-count">' + getSavedJobIds().length + '</span>)';
+      }
+      renderJobsList(lastLoadedJobs);
+    }
+
+    function copyJobLink(url, btn) {
+      if (!url || !navigator.clipboard) return;
+      navigator.clipboard.writeText(url).then(() => {
+        if (btn) {
+          const prev = btn.textContent;
+          btn.textContent = '✓ Copied';
+          setTimeout(() => { btn.textContent = prev; }, 1400);
+        }
+      }).catch(() => {});
+    }
+
+    function setRemoteScopeChip(scope) {
+      const el = document.getElementById('remote-scope-filter');
+      if (!el) return;
+      el.value = el.value === scope ? 'all' : scope;
+      applyFilters();
+    }
+
+    function toggleEmploymentChip(empType) {
+      const el = document.getElementById('employment-type-filter');
+      if (!el) return;
+      el.value = el.value === empType ? 'all' : empType;
+      applyFilters();
+    }
+
+    function toggleIncludeNonTech() {
+      includeNonTech = !includeNonTech;
+      applyFilters();
+    }
+
+    function clearAllFilters() {
+      const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+      setVal('search-input', '');
+      setVal('region-filter', 'all');
+      setVal('remote-scope-filter', 'all');
+      setVal('employment-type-filter', 'all');
+      setVal('grade-filter', 'all');
+      setVal('tech-filter', 'all');
+      setVal('state-filter', 'all');
+      setVal('stage-filter', 'all');
+      setVal('dept-filter', 'all');
+      includeNonTech = false;
+      savedOnlyMode = false;
+      const savedBtn = document.getElementById('saved-only-btn');
+      if (savedBtn) {
+        savedBtn.setAttribute('aria-pressed', 'false');
+        savedBtn.classList.remove('saved');
+      }
+      applyFilters();
+    }
+
+    function syncFiltersToUrl() {
+      try {
+        const params = new URLSearchParams();
+        const add = (key, id) => {
+          const v = document.getElementById(id)?.value || '';
+          if (v && v !== 'all') params.set(key, v);
+        };
+        add('search', 'search-input');
+        add('region', 'region-filter');
+        add('remote_scope', 'remote-scope-filter');
+        add('employment_type', 'employment-type-filter');
+        add('grade', 'grade-filter');
+        add('tech_category', 'tech-filter');
+        add('state', 'state-filter');
+        if (includeNonTech) params.set('tech_only', 'false');
+        const nextUrl = params.toString() ? (window.location.pathname + '?' + params.toString()) : window.location.pathname;
+        window.history.replaceState(null, '', nextUrl);
+      } catch {}
+    }
+
+    function updateFilterUiState() {
+      const region = document.getElementById('region-filter')?.value || 'all';
+      const remoteScope = document.getElementById('remote-scope-filter')?.value || 'all';
+      const empType = document.getElementById('employment-type-filter')?.value || 'all';
+      const grade = document.getElementById('grade-filter')?.value || 'all';
+      const tech = document.getElementById('tech-filter')?.value || 'all';
+      const state = document.getElementById('state-filter')?.value || 'all';
+      const search = (document.getElementById('search-input')?.value || '').trim();
+
+      document.querySelectorAll('.region-pill').forEach(el => {
+        el.classList.remove('active');
+        el.setAttribute('aria-pressed', 'false');
+      });
+      const activePillId = remoteScope === 'all_remote' ? 'pill-remote' : ('pill-' + region);
+      const activePill = document.getElementById(activePillId);
+      if (activePill) {
+        activePill.classList.add('active');
+        activePill.setAttribute('aria-pressed', 'true');
+      }
+
+      document.querySelectorAll('[data-remote-chip]').forEach(el => {
+        const active = el.getAttribute('data-remote-chip') === remoteScope;
+        el.classList.toggle('active', active);
+        el.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      document.querySelectorAll('[data-emp-chip]').forEach(el => {
+        const active = el.getAttribute('data-emp-chip') === empType;
+        el.classList.toggle('active', active);
+        el.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      const nonTechBtn = document.getElementById('toggle-nontech-btn');
+      if (nonTechBtn) {
+        nonTechBtn.classList.toggle('active', includeNonTech);
+        nonTechBtn.setAttribute('aria-pressed', includeNonTech ? 'true' : 'false');
+      }
+
+      const ngBtn = document.getElementById('quick-newgrad-btn');
+      if (ngBtn) {
+        const isNg = grade === 'new_grad';
+        ngBtn.setAttribute('aria-pressed', isNg ? 'true' : 'false');
+        if (isNg) {
+          ngBtn.style.background = '#10b981';
+          ngBtn.style.borderColor = '#10b981';
+          ngBtn.style.color = '#ffffff';
+          ngBtn.style.boxShadow = '0 0 10px rgba(16, 185, 129, 0.4)';
+        } else {
+          ngBtn.style.background = 'rgba(16, 185, 129, 0.15)';
+          ngBtn.style.borderColor = 'rgba(16, 185, 129, 0.4)';
+          ngBtn.style.color = '#34d399';
+          ngBtn.style.boxShadow = 'none';
+        }
+      }
+
+      const chips = [];
+      if (search) chips.push({ label: 'Search: ' + search, clear: "document.getElementById('search-input').value='';applyFilters()" });
+      if (region !== 'all') chips.push({ label: 'Region: ' + region, clear: "document.getElementById('region-filter').value='all';applyFilters()" });
+      if (remoteScope !== 'all') chips.push({ label: 'Work Mode: ' + remoteScope.replace(/_/g, ' '), clear: "document.getElementById('remote-scope-filter').value='all';applyFilters()" });
+      if (empType !== 'all') chips.push({ label: 'Type: ' + empType, clear: "document.getElementById('employment-type-filter').value='all';applyFilters()" });
+      if (grade !== 'all') chips.push({ label: 'Grade: ' + grade.replace(/_/g, ' '), clear: "document.getElementById('grade-filter').value='all';applyFilters()" });
+      if (tech !== 'all') chips.push({ label: 'Tech: ' + tech.replace(/_/g, ' '), clear: "document.getElementById('tech-filter').value='all';applyFilters()" });
+      if (state !== 'all') chips.push({ label: 'State: ' + state, clear: "document.getElementById('state-filter').value='all';applyFilters()" });
+      if (includeNonTech) chips.push({ label: 'Including non-tech', clear: "includeNonTech=false;applyFilters()" });
+
+      const chipsEl = document.getElementById('active-filter-chips');
+      if (chipsEl) {
+        chipsEl.innerHTML = chips.map(c =>
+          '<button type="button" class="active-chip" onclick="' + c.clear + '">' + escapeHtml(c.label) + ' ×</button>'
+        ).join('');
+      }
+      const clearBtn = document.getElementById('clear-filters-btn');
+      if (clearBtn) clearBtn.hidden = chips.length === 0;
+    }
 
     async function fetchStats() {
       try {
@@ -1884,6 +2261,7 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
           setText('stat-senior', fmt(stats.seniorCount));
           setText('stat-midwest', (rb.midwest > 0 && typeof stats.midwestPercent === 'number') ? stats.midwestPercent + '%' : '');
           setText('stat-reg-all', fmt(stats.jobsCount));
+          setText('stat-reg-remote', stats.remoteCount > 0 ? ': ' + fmt(stats.remoteCount) : '');
           setText('stat-reg-midwest', fmt(rb.midwest));
           setText('stat-reg-west', fmt(rb.west));
           setText('stat-reg-northeast', fmt(rb.northeast));
@@ -1900,10 +2278,7 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
     function onSearchInput() {
       clearTimeout(searchDebounceTimer);
       searchDebounceTimer = setTimeout(() => {
-        fetchJobs(1);
-        if (companiesLoaded) {
-          fetchCompanies(1);
-        }
+        applyFilters();
       }, 300);
     }
 
@@ -1912,42 +2287,23 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       if (select) {
         select.value = region;
       }
+      if (region !== 'all') {
+        const rs = document.getElementById('remote-scope-filter');
+        if (rs && rs.value === 'all_remote') rs.value = 'all';
+      }
       applyFilters();
     }
 
     function toggleNewGradFilter() {
       const gradeSelect = document.getElementById('grade-filter');
       if (!gradeSelect) return;
-      if (gradeSelect.value === 'new_grad') {
-        gradeSelect.value = 'all';
-      } else {
-        gradeSelect.value = 'new_grad';
-      }
+      gradeSelect.value = gradeSelect.value === 'new_grad' ? 'all' : 'new_grad';
       applyFilters();
     }
 
     function applyFilters() {
-      const region = document.getElementById('region-filter')?.value || 'all';
-      const grade = document.getElementById('grade-filter')?.value || 'all';
-      document.querySelectorAll('.region-pill').forEach(el => el.classList.remove('active'));
-      const activePill = document.getElementById('pill-' + region);
-      if (activePill) activePill.classList.add('active');
-
-      const ngBtn = document.getElementById('quick-newgrad-btn');
-      if (ngBtn) {
-        if (grade === 'new_grad') {
-          ngBtn.style.background = '#10b981';
-          ngBtn.style.borderColor = '#10b981';
-          ngBtn.style.color = '#ffffff';
-          ngBtn.style.boxShadow = '0 0 10px rgba(16, 185, 129, 0.4)';
-        } else {
-          ngBtn.style.background = 'rgba(16, 185, 129, 0.15)';
-          ngBtn.style.borderColor = 'rgba(16, 185, 129, 0.4)';
-          ngBtn.style.color = '#34d399';
-          ngBtn.style.boxShadow = 'none';
-        }
-      }
-
+      updateFilterUiState();
+      syncFiltersToUrl();
       fetchJobs(1);
       if (companiesLoaded) {
         fetchCompanies(1);
@@ -1958,11 +2314,13 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       currentJobsPage = page;
       const container = document.getElementById('jobs-container');
       const region = document.getElementById('region-filter').value;
+      const remoteScope = document.getElementById('remote-scope-filter')?.value || 'all';
+      const employmentType = document.getElementById('employment-type-filter')?.value || 'all';
       const grade = document.getElementById('grade-filter').value;
       const tech = document.getElementById('tech-filter').value;
       const search = (document.getElementById('search-input')?.value || '').trim();
 
-      container.innerHTML = '<p style="color: var(--text-muted); padding: 32px; text-align: center;">⚡ Loading jobs (page ' + page + ')...</p>';
+      container.innerHTML = '<div class="skeleton-card" aria-hidden="true"></div><div class="skeleton-card" aria-hidden="true"></div><div class="skeleton-card" aria-hidden="true"></div>';
 
       try {
         const params = new URLSearchParams({
@@ -1973,6 +2331,9 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
         if (grade !== 'all') params.set('grade', grade);
         if (tech !== 'all') params.set('tech_category', tech);
         if (region !== 'all') params.set('region', region);
+        if (remoteScope !== 'all') params.set('remote_scope', remoteScope);
+        if (employmentType !== 'all') params.set('employment_type', employmentType);
+        if (includeNonTech) params.set('tech_only', 'false');
         const state = document.getElementById('state-filter')?.value;
         if (state && state !== 'all') params.set('state', state);
         if (search) params.set('search', search);
@@ -1981,12 +2342,24 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
         const data = await res.json();
 
         const jobs = data.items || (Array.isArray(data) ? data : []);
+        lastLoadedJobs = jobs;
         jobsPagination = data.pagination || {
           page,
           limit: 30,
           total: jobs.length,
           totalPages: Math.ceil(jobs.length / 30) || 1
         };
+
+        const summaryEl = document.getElementById('filter-results-summary');
+        if (summaryEl) {
+          if (jobsPagination.total === 0) {
+            summaryEl.textContent = '0 matching open roles';
+          } else {
+            const start = (jobsPagination.page - 1) * jobsPagination.limit + 1;
+            const end = Math.min(jobsPagination.total, start + jobs.length - 1);
+            summaryEl.textContent = 'Showing ' + start.toLocaleString('en-US') + '–' + end.toLocaleString('en-US') + ' of ' + jobsPagination.total.toLocaleString('en-US') + ' open roles';
+          }
+        }
 
         renderJobsList(jobs);
         updateJobsJsonLd(jobs);
@@ -2001,6 +2374,20 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       window.scrollTo({ top: 350, behavior: 'smooth' });
     }
 
+    function getRemoteScopeBadge(j) {
+      const cat = j.remoteCategory || (j.isRemote ? 'worldwide' : 'onsite');
+      switch (cat) {
+        case 'worldwide': return '<span class="tag tag-worldwide">🌍 Worldwide Remote</span>';
+        case 'us_only': return '<span class="tag tag-remote">🇺🇸 Remote US</span>';
+        case 'americas': return '<span class="tag tag-remote">🌎 Remote Americas</span>';
+        case 'emea_eu': return '<span class="tag tag-remote">🇪🇺 Remote EMEA</span>';
+        case 'apac': return '<span class="tag tag-remote">🌏 Remote APAC</span>';
+        case 'timezone_bound': return '<span class="tag tag-remote">🕒 Timezone Remote</span>';
+        case 'hybrid': return '<span class="tag tag-hybrid">🔀 Hybrid</span>';
+        default: return '<span class="tag">' + escapeHtml(j.location || 'On-site') + '</span>';
+      }
+    }
+
     function getRegionBadge(j) {
       const reg = j.usRegion || (j.isMidwest ? 'midwest' : (j.isRemote ? 'remote' : 'other'));
       switch(reg) {
@@ -2009,25 +2396,37 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
         case 'northeast': return '<span class="tag tag-northeast">🗽 US-Northeast</span>';
         case 'south': return '<span class="tag tag-south">☀️ US-South</span>';
         case 'mountain': return '<span class="tag tag-mountain">🏔️ US-Mountain</span>';
-        case 'remote': return '<span class="tag tag-remote">🌐 100% Remote US</span>';
+        case 'remote': return '<span class="tag tag-remote">🌐 Remote</span>';
         default: return '';
       }
     }
 
     function renderJobsList(jobs) {
       const container = document.getElementById('jobs-container');
-      if (!jobs || jobs.length === 0) {
-        container.innerHTML = '<p style="color: var(--text-muted); padding: 32px; text-align: center;">No off-radar tech jobs matched your query. Try adjusting your search or filters.</p>';
+      const savedIds = new Set(getSavedJobIds());
+      const displayJobs = savedOnlyMode ? (jobs || []).filter((j) => savedIds.has(j.id)) : (jobs || []);
+      if (!displayJobs || displayJobs.length === 0) {
+        const msg = savedOnlyMode
+          ? 'No saved roles on this page yet. Click ☆ Save on any job card to bookmark it.'
+          : 'No open roles matched your filters.';
+        container.innerHTML = '<div style="text-align: center; padding: 36px 20px; border: 1px dashed var(--card-border); border-radius: 12px; background: rgba(15,23,42,0.45);">'
+          + '<p style="color: var(--text-muted); margin-bottom: 14px;">' + escapeHtml(msg) + '</p>'
+          + '<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;">'
+          + '<button type="button" class="action-chip-btn" onclick="clearAllFilters()">Clear all filters</button>'
+          + '<button type="button" class="action-chip-btn" onclick="setRemoteScopeChip(\\'all_remote\\')">Show all remote jobs</button>'
+          + '<button type="button" class="action-chip-btn" onclick="includeNonTech=true;applyFilters()">Include non-tech roles</button>'
+          + '</div></div>';
         return;
       }
 
-      container.innerHTML = jobs.map(j => {
+      container.innerHTML = displayJobs.map(j => {
         const isMidwest = j.isMidwest || j.usRegion === 'midwest' || (j.remoteScope && j.remoteScope.toLowerCase().includes('midwest')) || (j.location && /\b(IL|IN|WI|MN|OH|MI|MO|IA|KS|NE|ND|SD|Chicago|Indianapolis|Minneapolis|Madison|Cincinnati|Columbus|Cleveland|Detroit|Ann Arbor|Midwest)\b/i.test(j.location));
         const companyHref = safeHref(j.companyWebsite || ('https://' + (j.companyId || '').replace('comp_', '').replace(/_/g, '.')));
         const applyHref = safeHref(j.applyType === 'email' ? 'mailto:' + j.applyTarget : j.applyTarget);
         const companyDisplay = escapeHtml(j.companyName || (j.companyId || '').replace('comp_', '').replace(/_/g, '.'));
         const verifiedTimestamp = j.lastVerifiedAt || j.lastSeenAt || Date.now();
         const verifiedDate = new Date(verifiedTimestamp).toISOString().slice(0, 10);
+        const isSaved = savedIds.has(j.id);
         return \`
           <div class="job-card \${isMidwest ? 'job-card-midwest' : ''}">
             <div class="job-main">
@@ -2038,10 +2437,11 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
                 \${getRegionBadge(j)}
               </div>
               <a class="job-company" href="\${escapeHtml(companyHref)}" target="_blank" rel="noopener noreferrer">🏢 \${companyDisplay} ↗</a>
-              <p class="job-desc">\${escapeHtml(j.descriptionSummary || 'Direct tech opening from micro-company career portal.')}</p>
+              <p class="job-desc">\${escapeHtml(j.descriptionSummary || 'Direct opening from verified employer portal.')}</p>
               <div class="job-tags">
-                <span class="tag tag-remote">🌐 \${j.isRemote ? ('Remote (' + escapeHtml(j.remoteScope || 'US') + ')') : escapeHtml(j.location || 'United States')}</span>
-                <span class="tag">\${escapeHtml(j.employmentType || 'full-time')}</span>
+                \${getRemoteScopeBadge(j)}
+                \${j.isAsyncFriendly ? '<span class="tag tag-async">⚡ Async-First</span>' : ''}
+                <span class="tag tag-emp">\${escapeHtml(j.employmentType || 'full-time')}</span>
                 \${formatSalaryBadge(j)}
                 \${(j.skills || []).map(s => \`<span class="tag">\${escapeHtml(s)}</span>\`).join('')}
                 <span class="tag tag-verified" title="Apply link last verified / last seen by the crawler">✓ Last verified \${verifiedDate}</span>
@@ -2051,9 +2451,13 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
               <a class="apply-btn" href="\${escapeHtml(applyHref)}" target="_blank" rel="noopener noreferrer">
                 Apply via \${escapeHtml((j.applyType || 'url').toUpperCase())} ↗
               </a>
-              <button class="tailor-btn" onclick="openCvTailorModal('\${escapeHtml(j.id)}', '\${encodeURIComponent(j.title || '')}', '\${encodeURIComponent(j.companyName || j.companyId || '')}', '\${encodeURIComponent((j.skills || []).join(','))}')">
+              <button type="button" class="tailor-btn" onclick="openCvTailorModal('\${escapeHtml(j.id)}', '\${encodeURIComponent(j.title || '')}', '\${encodeURIComponent(j.companyName || j.companyId || '')}', '\${encodeURIComponent((j.skills || []).join(','))}')">
                 ✨ Tailor CV / Resume
               </button>
+              <div style="display: flex; gap: 6px;">
+                <button type="button" class="action-chip-btn \${isSaved ? 'saved' : ''}" aria-pressed="\${isSaved ? 'true' : 'false'}" onclick="toggleSaveJob('\${escapeHtml(j.id)}')">\${isSaved ? '★ Saved' : '☆ Save'}</button>
+                <button type="button" class="action-chip-btn" onclick="copyJobLink('\${escapeHtml(applyHref)}', this)">🔗 Copy</button>
+              </div>
             </div>
           </div>
         \`;
@@ -3843,6 +4247,10 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
             .map((c) => String(c.key).replace(/_/g, ' ') + ' (' + c.count + ')')
             .join(' · ') || '—';
         }
+        const remEl = document.getElementById('mi-remote-count');
+        if (remEl) {
+          remEl.textContent = Number(data.summary.remoteCount || 0).toLocaleString('en-US');
+        }
         const badgeEl = document.getElementById('mi-engine-badge');
         if (badgeEl && data.telemetry) {
           const ms = typeof data.telemetry.queryMs === 'number' ? data.telemetry.queryMs.toFixed(2) : '';
@@ -3859,37 +4267,53 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
     async function loadData() {
       try {
         checkAuth();
+        updateSavedCountUi();
         const statJobsEl = document.getElementById('stat-jobs');
         if (!statJobsEl || !statJobsEl.innerText.trim() || statJobsEl.innerText.trim() === '—') {
           fetchStats();
         }
         fetchMarketAnalytics();
 
-        // Handle URL parameters (e.g. ?grade=new_grad or ?region=midwest)
+        // Hydrate all filter controls from URL query parameters
         const urlParams = new URLSearchParams(window.location.search);
-        const gradeParam = urlParams.get('grade');
-        if (gradeParam) {
-          const gradeSelect = document.getElementById('grade-filter');
-          if (gradeSelect) gradeSelect.value = gradeParam;
-          const ngBtn = document.getElementById('quick-newgrad-btn');
-          if (ngBtn && gradeParam === 'new_grad') {
-            ngBtn.style.background = '#10b981';
-            ngBtn.style.borderColor = '#10b981';
-            ngBtn.style.color = '#ffffff';
-            ngBtn.style.boxShadow = '0 0 10px rgba(16, 185, 129, 0.4)';
-          }
-        }
-        const regionParam = urlParams.get('region');
-        if (regionParam) {
-          const regionSelect = document.getElementById('region-filter');
-          if (regionSelect) regionSelect.value = regionParam;
-        }
+        const setIfPresent = (param, id) => {
+          const val = urlParams.get(param);
+          const el = document.getElementById(id);
+          if (val && el) el.value = val;
+        };
+        setIfPresent('search', 'search-input');
+        setIfPresent('grade', 'grade-filter');
+        setIfPresent('tech_category', 'tech-filter');
+        setIfPresent('region', 'region-filter');
+        setIfPresent('remote_scope', 'remote-scope-filter');
+        setIfPresent('employment_type', 'employment-type-filter');
+        setIfPresent('state', 'state-filter');
+        if (urlParams.get('tech_only') === 'false') includeNonTech = true;
 
+        updateFilterUiState();
         await fetchJobs(1);
       } catch (err) {
         console.error('Error in loadData:', err);
       }
     }
+
+    // Keyboard shortcuts: '/' focuses search, Escape closes open modals or blurs search
+    document.addEventListener('keydown', (e) => {
+      const tag = (document.activeElement && document.activeElement.tagName) || '';
+      const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (e.key === '/' && !inField && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const searchEl = document.getElementById('search-input');
+        if (searchEl) {
+          e.preventDefault();
+          searchEl.focus();
+        }
+      } else if (e.key === 'Escape') {
+        document.querySelectorAll('.modal-backdrop.active').forEach((m) => m.classList.remove('active'));
+        if (document.activeElement && document.activeElement.id === 'search-input') {
+          document.activeElement.blur();
+        }
+      }
+    });
 
     loadData();
     // Poll stats every 30s only when tab is visible instead of slamming D1
@@ -3897,6 +4321,7 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       if (!document.hidden) fetchStats();
     }, 30000);
   </script>
+    </main>
 </body>
 </html>`;
 }

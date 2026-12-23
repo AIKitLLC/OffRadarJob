@@ -6,6 +6,7 @@
 
 import { inferSeniority, inferTechCategory } from "./public-source-harvester.js";
 import { postedAtMillis } from "../quality/posted-at.js";
+import { classifyRemoteWork } from "../utils/remote-classifier.js";
 import { EmploymentType, ApplyType, SeniorityLevel, TechCategory } from "../types/domain.js";
 
 export interface AtsJobPosting {
@@ -16,6 +17,7 @@ export interface AtsJobPosting {
   employmentType: EmploymentType;
   location: string;
   isRemote: boolean;
+  remoteScope?: string;
   applyUrl: string;
   jobUrl: string;
   descriptionSummary: string;
@@ -77,14 +79,32 @@ export class AtsHarvester {
       const seniority = inferSeniority(title);
       const techCategory = inferTechCategory(title, skills);
 
+      const locationName = j.location || "Remote";
+      const workplaceHint = typeof j.workplaceType === "string" ? j.workplaceType : "";
+      const classified = classifyRemoteWork({
+        title,
+        location: `${locationName} ${workplaceHint}`.trim(),
+        description: desc,
+        isRemote: typeof j.isRemote === "boolean" ? j.isRemote : undefined,
+      });
+      const employmentType: EmploymentType =
+        j.employmentType === "PartTime"
+          ? "part-time"
+          : j.employmentType === "Contract"
+            ? "contract"
+            : j.employmentType === "Intern" || j.employmentType === "Internship"
+              ? "internship"
+              : "full-time";
+
       results.push({
         companyDomain,
         companyName,
         title,
         department: j.department || j.team || "Engineering",
-        employmentType: j.employmentType === "PartTime" ? "part-time" : j.employmentType === "Contract" ? "contract" : "full-time",
-        location: j.location || "Remote",
-        isRemote: Boolean(j.isRemote ?? true),
+        employmentType,
+        location: locationName,
+        isRemote: classified.isRemote,
+        remoteScope: classified.remoteScope,
         applyUrl: j.applyUrl || j.jobUrl,
         jobUrl: j.jobUrl || j.applyUrl,
         descriptionSummary: desc.substring(0, 300).replace(/\s+/g, " ").trim() || `${companyName} is hiring a ${title}`,
@@ -118,7 +138,7 @@ export class AtsHarvester {
       if (!j.title) continue;
       const title = String(j.title).trim();
       const locationName = j.location?.name || "Remote";
-      const isRemote = locationName.toLowerCase().includes("remote");
+      const classified = classifyRemoteWork({ title, location: locationName });
       const skills = this.detectSkills(title);
       const seniority = inferSeniority(title);
       const techCategory = inferTechCategory(title, skills);
@@ -128,9 +148,10 @@ export class AtsHarvester {
         companyName,
         title,
         department: (j.departments && j.departments[0]?.name) || "Engineering",
-        employmentType: "full-time",
+        employmentType: seniority === "intern" ? "internship" : "full-time",
         location: locationName,
-        isRemote,
+        isRemote: classified.isRemote,
+        remoteScope: classified.remoteScope,
         applyUrl: j.absolute_url,
         jobUrl: j.absolute_url,
         descriptionSummary: `${companyName} is hiring a ${title} in ${locationName}.`,
@@ -163,20 +184,35 @@ export class AtsHarvester {
       if (!j.text) continue;
       const title = String(j.text).trim();
       const locationName = j.categories?.location || "Remote";
-      const isRemote = locationName.toLowerCase().includes("remote") || Boolean(j.workplaceType === "remote");
+      const workplaceType = typeof j.workplaceType === "string" ? j.workplaceType : "";
       const desc = j.descriptionPlain || "";
+      const classified = classifyRemoteWork({
+        title,
+        location: `${locationName} ${workplaceType}`.trim(),
+        description: desc,
+        isRemote: workplaceType.toLowerCase() === "remote" ? true : workplaceType.toLowerCase() === "onsite" ? false : undefined,
+      });
       const skills = this.detectSkills(`${title} ${desc}`);
       const seniority = inferSeniority(title);
       const techCategory = inferTechCategory(title, skills);
+      const commitment = String(j.categories?.commitment ?? "").toLowerCase();
+      const employmentType: EmploymentType = commitment.includes("contract") || commitment.includes("freelance")
+        ? "contract"
+        : commitment.includes("part")
+          ? "part-time"
+          : commitment.includes("intern") || seniority === "intern"
+            ? "internship"
+            : "full-time";
 
       results.push({
         companyDomain,
         companyName,
         title,
         department: j.categories?.department || j.categories?.team || "Engineering",
-        employmentType: j.categories?.commitment === "Contract" ? "contract" : "full-time",
+        employmentType,
         location: locationName,
-        isRemote,
+        isRemote: classified.isRemote,
+        remoteScope: classified.remoteScope,
         applyUrl: j.applyUrl || j.hostedUrl,
         jobUrl: j.hostedUrl || j.applyUrl,
         descriptionSummary: desc.substring(0, 300).replace(/\s+/g, " ").trim() || `${companyName} is hiring a ${title}`,

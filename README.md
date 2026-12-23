@@ -58,7 +58,14 @@ OffRadarJob exposes a stateless MCP `2026-07-28` server with full backward compa
 - **Payload & Round-Trip Optimization**: `batch_execute` (1..16 calls, per-item error isolation, fail-closed `read_only: true`), post-redaction dot-path `fields` projection (rejecting prototype & secret segments with `-32602`), and `compact: true`.
 - **Key Tools**: `query_market_analytics` (`rul-sqlite` WASM), `batch_execute`, `get_realtime_jd_ranking_report`, `optimize_cv_with_decision_api`, `list_target_groups`, `search_jobs`, `get_daily_digest`, `manage_job_subscription`, `rank_jobs_for_profile`, `save_candidate_profile`, `save_job_filter`, `list_new_match_alerts`.
 
-### 3b. 🧹 Automated D1 & Durable Object Housekeeping
+### 3b. 🌍 All Remote Work Types, Feeds & AX Discovery
+- **Canonical Remote Taxonomy (`src/utils/remote-classifier.ts`)**: `all_remote`, `worldwide`, `us_only`, `americas`, `emea_eu`, `apac`, `timezone_bound`, `hybrid`, and `onsite`, plus `isAsyncFriendly` detection and `employment_type` (`full-time`, `part-time`, `contract`, `internship`, `other`).
+- **Public Remote Feeds Harvester (`src/harvesters/remote-feeds-harvester.ts`)**: Bounded, Zod-validated, SSRF-guarded ingestion from Remotive and Arbeitnow (`POST /api/admin/harvest/remote`, returns `202 Accepted`).
+- **Global Remote Seed Expansion**: 20+ additional remote-first employers in `src/seeds/seed-catalogue.ts` (`category: "remote_global"`).
+- **Agent Experience (AX)**: `/llms.txt`, `/llms-full.txt`, `/openapi.json` (OpenAPI 3.1.0), `/agents.html`, RFC 8288 `Link` discovery headers, and canonical `https://jobs.ai-kit.net/mcp` endpoint advertising.
+- **UX/UI/a11y**: Skip link, `<main>`, accessible `<button>` region & remote-type chips, `role="tablist"`, `aria-live="polite"` result summary, shimmer loading skeletons, URL filter sync, local bookmarks, copy-link, keyboard shortcuts (`/` & `Escape`), zero-result recovery, and `prefers-reduced-motion`.
+
+### 3c. 🧹 Automated D1 & Durable Object Housekeeping
 - `migrations/0025_analytics_and_housekeeping_indexes.sql` adds non-destructive indexes for analytics queries and bounded task pruning.
 - Daily cron invokes `runDatabaseHousekeeping()` to prune aged `crawl_logs`, `auth_sessions`, and **terminal-only** `crawl_tasks` (`completed`, `failed` — never `pending`, `queued`, or `running`).
 - `AdminAuthLimiter` and `MatchScanLimiter` Durable Objects automatically prune expired SQLite windows every 32 writes.

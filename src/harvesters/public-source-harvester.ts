@@ -9,6 +9,7 @@ import {
 import { PipelineOrchestrator } from "../orchestrator/dispatcher.js";
 import { Company, Job, SeniorityLevel, TechCategory, EmploymentType, ApplyType } from "../types/domain.js";
 import { isIgnoredSourceDomain } from "../utils/source-policy.js";
+import { classifyRemoteWork } from "../utils/remote-classifier.js";
 
 // -----------------------------------------------------------------------------
 // Public Harvester Domain Types
@@ -854,6 +855,13 @@ export class PublicSourceManager {
         const title = role.title.trim();
         const contentHash = `hash_${companyId}_${title.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
         const jobId = `job_${companyId}_${contentHash.substring(0, 16)}`;
+        const roleLoc = role.location ?? p.locationHint ?? "Remote";
+        const classified = classifyRemoteWork({
+          title,
+          location: roleLoc,
+          description: p.description ?? undefined,
+          isRemote: roleLoc.toLowerCase().includes("remote") || !p.locationHint ? true : undefined,
+        });
 
         const job: Job = {
           id: jobId,
@@ -865,9 +873,9 @@ export class PublicSourceManager {
           techCategory: role.techCategory ?? inferTechCategory(title, p.techStack),
           isTechRole: true,
           employmentType: role.employmentType ?? "full-time",
-          location: role.location ?? p.locationHint ?? "Remote",
-          isRemote: true,
-          remoteScope: "worldwide",
+          location: roleLoc,
+          isRemote: classified.isRemote,
+          remoteScope: classified.remoteScope,
           skills: p.techStack,
           descriptionSummary: p.description ?? `${p.name} is hiring for ${title}`,
           applyType: (role.applyTarget?.includes("@") ? "email" : "url") as ApplyType,
