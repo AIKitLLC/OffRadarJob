@@ -2,6 +2,7 @@ import { ID1Database, ID1PreparedStatement, ID1Result, ID1Response } from "./typ
 import { detectUsRegion } from "./repositories.js";
 import { matchesUsState } from "../utils/us-states.js";
 import { isIgnoredSourceDomain } from "../utils/source-policy.js";
+import { matchesRemoteScopeFilter, type RemoteScopeFilter } from "../utils/remote-classifier.js";
 
 /**
  * In-memory ID1Database mock for Node / Vitest testing & standalone simulation.
@@ -442,6 +443,10 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
         const catVal = String(this.boundValues[bindingIdx++]);
         rows = rows.filter((r) => r["tech_category"] === catVal);
       }
+      if (q.includes("LOWER(COALESCE(j.employment_type, 'full-time')) = ?")) {
+        const empVal = String(this.boundValues[bindingIdx++]).toLowerCase();
+        rows = rows.filter((r) => String(r["employment_type"] ?? "full-time").toLowerCase() === empVal);
+      }
       if (q.includes("LOWER(j.title) LIKE ?") || q.includes("title LIKE ?")) {
         const searchPattern = String(this.boundValues[bindingIdx++] || "").replace(/%/g, "").toLowerCase();
         if (searchPattern) {
@@ -484,7 +489,22 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
       } else if (wherePart.includes("LIKE '%midwest%'") || wherePart.includes("remote_scope LIKE '%midwest%'") || wherePart.includes("LIKE '%illinois%'")) {
         rows = rows.filter((r) => isMidwestRow(r));
       }
-      if (wherePart.includes("j.is_remote = 1")) {
+      const remoteScopeMatch = q.match(/\/\*\s*remote_scope_filter:([a-z_]+)\s*\*\//);
+      if (remoteScopeMatch && remoteScopeMatch[1]) {
+        const scopeFilter = remoteScopeMatch[1] as RemoteScopeFilter;
+        rows = rows.filter((r) =>
+          matchesRemoteScopeFilter(
+            {
+              isRemote: Number(r["is_remote"] ?? 0) === 1,
+              remoteScope: r["remote_scope"] != null ? String(r["remote_scope"]) : null,
+              location: r["location"] != null ? String(r["location"]) : null,
+              title: r["title"] != null ? String(r["title"]) : null,
+              descriptionSummary: r["description_summary"] != null ? String(r["description_summary"]) : null,
+            },
+            scopeFilter
+          )
+        );
+      } else if (wherePart.includes("j.is_remote = 1") && !q.includes("midwest_count")) {
         rows = rows.filter((r) => {
           if (Number(r["is_remote"] ?? 0) !== 1) return false;
           if (wherePart.includes("NOT IN ('vietnam_only', 'eu_only', 'apac')")) {
@@ -509,15 +529,25 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
         let northeastCount = 0;
         let southCount = 0;
         let mountainCount = 0;
+        let remoteCount = 0;
+        let worldwideCount = 0;
 
         for (const r of rows) {
           const level = String(r["seniority_level"] ?? "");
           if (["senior", "founding", "lead"].includes(level)) seniorCount++;
+          const isRem = Number(r["is_remote"] ?? 0) === 1;
+          if (isRem) {
+            remoteCount++;
+            const sc = String(r["remote_scope"] ?? "worldwide").toLowerCase();
+            if (sc === "" || sc === "worldwide" || sc === "anywhere" || sc === "global") {
+              worldwideCount++;
+            }
+          }
           const reg = detectUsRegion(
             String(r["location"] ?? ""),
             String(r["location_hint"] ?? ""),
             String(r["remote_scope"] ?? ""),
-            Number(r["is_remote"] ?? 0) === 1
+            isRem
           );
           if (reg === "midwest" || isMidwestRow(r)) midwestCount++;
           if (reg === "west") westCount++;
@@ -535,6 +565,8 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
             northeast_count: northeastCount,
             south_count: southCount,
             mountain_count: mountainCount,
+            remote_count: remoteCount,
+            worldwide_count: worldwideCount,
           } as T],
           success: true,
         };

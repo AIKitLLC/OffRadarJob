@@ -33,6 +33,12 @@ import {
   TECH_CATEGORY_KEYS,
   type MarketAnalyticsQueryOptions,
 } from "../analytics/rul-job-analytics.js";
+import {
+  EMPLOYMENT_TYPE_KEYS,
+  REMOTE_SCOPE_FILTER_KEYS,
+  isValidEmploymentType,
+  isValidRemoteScopeFilter,
+} from "../utils/remote-classifier.js";
 import type { TechCategory, UsRegion } from "../types/domain.js";
 
 export const SUPPORTED_MCP_VERSIONS = [
@@ -148,6 +154,12 @@ export class McpServerHandler {
       authentication: {
         type: "bearer",
         header: "Authorization",
+      },
+      documentation: {
+        llmsTxt: `${base}/llms.txt`,
+        llmsFullTxt: `${base}/llms-full.txt`,
+        openApi: `${base}/openapi.json`,
+        agentsGuide: `${base}/agents.html`,
       },
       features: {
         batchExecute: { maxCalls: MAX_BATCH_CALLS, readOnlyEnforcement: true },
@@ -518,6 +530,20 @@ export class McpServerHandler {
               type: "string",
               description: "Filter jobs by specific 2-letter US State code (e.g. 'IL', 'IN', 'OH', 'WI', 'MN', 'TX', 'CA', 'NY', 'CO')",
             },
+            remote_scope: {
+              type: "string",
+              enum: [...REMOTE_SCOPE_FILTER_KEYS],
+              description: "Filter by remote work category ('all_remote', 'worldwide', 'us_only', 'americas', 'emea_eu', 'apac', 'timezone_bound', 'hybrid', 'onsite')",
+            },
+            employment_type: {
+              type: "string",
+              enum: [...EMPLOYMENT_TYPE_KEYS],
+              description: "Filter by employment type ('full-time', 'part-time', 'contract', 'internship', 'other')",
+            },
+            include_non_tech: {
+              type: "boolean",
+              description: "When true, includes non-tech remote roles (support, marketing, sales, finance, HR, writing, ops)",
+            },
             limit: { type: "number", description: "Number of jobs to return (default 10, max 50)" },
           },
         },
@@ -834,6 +860,8 @@ export class McpServerHandler {
             salary_max: { type: "number", description: "Optional maximum USD annual salary" },
             region: { type: "string", enum: [...REGION_KEYS], description: "Optional US region filter" },
             tech_category: { type: "string", enum: [...TECH_CATEGORY_KEYS], description: "Optional tech category filter" },
+            remote_scope: { type: "string", enum: [...REMOTE_SCOPE_FILTER_KEYS], description: "Optional remote work scope filter" },
+            employment_type: { type: "string", enum: [...EMPLOYMENT_TYPE_KEYS], description: "Optional employment type filter" },
             limit: { type: "number", description: "Max open tech jobs to analyze (10-500, default 300)" },
             fields: { type: "array", items: { type: "string" }, description: "Optional post-redaction dot-path projection" },
             compact: { type: "boolean", description: "Omit whitespace and duplicate structuredContent" },
@@ -887,6 +915,15 @@ export class McpServerHandler {
         const techCategory = args.tech_category ?? undefined;
         const region = args.region ?? undefined;
         const state = args.state ?? undefined;
+        const remoteScope =
+          typeof args.remote_scope === "string" && isValidRemoteScopeFilter(args.remote_scope)
+            ? args.remote_scope
+            : undefined;
+        const employmentType =
+          typeof args.employment_type === "string" && isValidEmploymentType(args.employment_type)
+            ? args.employment_type
+            : undefined;
+        const techOnly = args.include_non_tech === true ? false : true;
         const limit = Math.min(Math.max(1, args.limit ?? 10), 50);
 
         const res = await this.jobRepo.listPaged({
@@ -897,7 +934,9 @@ export class McpServerHandler {
           techCategory,
           region,
           state,
-          techOnly: true,
+          remoteScope,
+          employmentType,
+          techOnly,
         });
 
         return {
@@ -910,7 +949,11 @@ export class McpServerHandler {
             website: j.companyWebsite,
             seniority: j.seniorityLevel,
             techCategory: j.techCategory,
-            location: j.isRemote ? `Remote (${j.remoteScope})` : j.location,
+            employmentType: j.employmentType,
+            isRemote: j.isRemote,
+            remoteScope: j.remoteCategory ?? j.remoteScope,
+            isAsyncFriendly: j.isAsyncFriendly ?? false,
+            location: j.isRemote ? `Remote (${j.remoteCategory ?? j.remoteScope})` : j.location,
             us_region: j.usRegion || (j.isMidwest ? "midwest" : (j.isRemote ? "remote" : "other")),
             salary: j.salaryMin ? `$${j.salaryMin.toLocaleString()} - $${j.salaryMax?.toLocaleString()} ${j.salaryCurrency || "USD"}` : "Unspecified",
             skills: j.skills,
@@ -1523,6 +1566,12 @@ export class McpServerHandler {
         }
         if (typeof args.tech_category === "string" && (TECH_CATEGORY_KEYS as readonly string[]).includes(args.tech_category)) {
           queryOpts.techCategory = args.tech_category as TechCategory;
+        }
+        if (typeof args.remote_scope === "string" && isValidRemoteScopeFilter(args.remote_scope)) {
+          queryOpts.remoteScope = args.remote_scope;
+        }
+        if (typeof args.employment_type === "string" && isValidEmploymentType(args.employment_type)) {
+          queryOpts.employmentType = args.employment_type;
         }
         const hasFilter = Object.keys(queryOpts).length > 0;
         if (hasFilter) {

@@ -15,6 +15,7 @@ import { JobRepository, LogRepository, CompanyRepository } from "../db/repositor
 import { isIgnoredSourceDomain } from "../utils/source-policy.js";
 import { decodeCloudflareEmailProtection, isCloudflareEmailProtectionUrl } from "../services/link-checker.js";
 import { getUsState } from "../utils/us-states.js";
+import { classifyRemoteWork } from "../utils/remote-classifier.js";
 
 const TECH_SKILLS = [
   "TypeScript", "JavaScript", "Python", "Rust", "Go", "Golang", "C++",
@@ -224,8 +225,16 @@ export class JobExtractorAgent extends BaseAgent {
       const contextText = container.text();
 
       // Parse properties from contextText
-      const isRemote = this.detectIsRemote(contextText);
-      const remoteScope = this.detectRemoteScope(contextText);
+      const rawIsRemote = this.detectIsRemote(contextText);
+      const rawRemoteScope = rawIsRemote ? this.detectRemoteScope(contextText) : undefined;
+      const remoteClass = classifyRemoteWork({
+        title,
+        description: contextText,
+        remoteScope: rawRemoteScope,
+        isRemote: rawIsRemote,
+      });
+      const isRemote = remoteClass.isRemote;
+      const remoteScope = remoteClass.remoteScope;
       const employmentType = this.detectEmploymentType(contextText);
       const salaryInfo = this.extractSalary(contextText);
       const skills = this.extractSkills(contextText);

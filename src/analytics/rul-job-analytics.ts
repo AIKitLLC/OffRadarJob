@@ -17,6 +17,16 @@ import {
   getRulSqliteInitError,
   type Engine,
 } from "./rul-sqlite-runtime.js";
+import {
+  EMPLOYMENT_TYPE_KEYS,
+  REMOTE_SCOPE_KEYS,
+  classifyRemoteWork,
+  type CanonicalEmploymentType,
+  type CanonicalRemoteScope,
+  type RemoteScopeFilter,
+} from "../utils/remote-classifier.js";
+
+export { EMPLOYMENT_TYPE_KEYS, REMOTE_SCOPE_KEYS };
 
 // ---------------------------------------------------------------------------
 // Canonical Domain Codecs (Bidirectional Integer Codes for SoA f64 Columns)
@@ -65,6 +75,18 @@ const REGION_TO_CODE = new Map<string, number>(REGION_KEYS.map((k, i) => [k, i])
 const SENIORITY_TO_CODE = new Map<string, number>(SENIORITY_KEYS.map((k, i) => [k, i]));
 const TECH_CATEGORY_TO_CODE = new Map<string, number>(TECH_CATEGORY_KEYS.map((k, i) => [k, i]));
 const TARGET_GROUP_TO_CODE = new Map<string, number>(TARGET_GROUP_KEYS.map((k, i) => [k, i]));
+const REMOTE_SCOPE_TO_CODE = new Map<string, number>(REMOTE_SCOPE_KEYS.map((k, i) => [k, i]));
+const EMPLOYMENT_TYPE_TO_CODE = new Map<string, number>(EMPLOYMENT_TYPE_KEYS.map((k, i) => [k, i]));
+
+export function encodeRemoteScope(scope: string | undefined | null): number {
+  if (!scope) return REMOTE_SCOPE_KEYS.length - 1;
+  return REMOTE_SCOPE_TO_CODE.get(scope) ?? REMOTE_SCOPE_KEYS.length - 1;
+}
+
+export function encodeEmploymentType(emp: string | undefined | null): number {
+  if (!emp) return 0; // full-time
+  return EMPLOYMENT_TYPE_TO_CODE.get(emp.toLowerCase()) ?? EMPLOYMENT_TYPE_KEYS.length - 1;
+}
 
 export function encodeRegion(region: string | undefined | null): number {
   if (!region) return REGION_KEYS.length - 1;
@@ -108,7 +130,7 @@ function computeSalaryMidUsd(job: Job): number {
   return 0;
 }
 
-// Column indices for primary table "jobs" (15 columns, PK-indexed on col 0).
+// Column indices for primary table "jobs" (17 columns, PK-indexed on col 0).
 export const COL = {
   JOB_ORDINAL: 0,
   REGION: 1,
@@ -125,6 +147,8 @@ export const COL = {
   IS_TECH_ROLE: 12,
   AGE_HOURS: 13,
   FIRST_SEEN_AGE_HOURS: 14,
+  REMOTE_SCOPE: 15,
+  EMPLOYMENT_TYPE: 16,
 } as const;
 
 const SALARY_TABLE = "jobs_salary";
@@ -155,6 +179,8 @@ export interface MarketAnalyticsQueryOptions {
   salaryMax?: number | undefined;
   region?: UsRegion | undefined;
   techCategory?: TechCategory | undefined;
+  remoteScope?: RemoteScopeFilter | undefined;
+  employmentType?: CanonicalEmploymentType | undefined;
 }
 
 export interface JobColumnMetrics {
@@ -197,6 +223,8 @@ export interface MarketAnalyticsResult {
   byTechCategory: MarketBreakdownBucket[];
   bySeniority: MarketBreakdownBucket[];
   byTargetGroup: MarketBreakdownBucket[];
+  byRemoteScope: MarketBreakdownBucket[];
+  byEmploymentType: MarketBreakdownBucket[];
   salaryBands: MarketRangeBucket[];
   scoreBands: MarketRangeBucket[];
   filtered?: MarketAnalyticsSummary["filtered"] | undefined;
@@ -220,6 +248,8 @@ interface NormalizedRow {
   isTechRole: number;
   ageHours: number;
   firstSeenAgeHours: number;
+  remoteScopeCode: number;
+  employmentTypeCode: number;
 }
 
 function normalizeRows(scoredJobs: readonly ScoredJobRow[], nowMs: number): NormalizedRow[] {
@@ -234,6 +264,13 @@ function normalizeRows(scoredJobs: readonly ScoredJobRow[], nowMs: number): Norm
     const ageHours = Math.max(0, (nowMs - lastSeen) / 3_600_000);
     const firstSeenAgeHours = Math.max(0, (nowMs - firstSeen) / 3_600_000);
     const region = job.usRegion ?? (job.isMidwest ? "midwest" : job.isRemote ? "remote" : "other");
+    const remoteClass = classifyRemoteWork({
+      title: job.title,
+      location: job.location,
+      remoteScope: job.remoteCategory ?? job.remoteScope,
+      description: job.descriptionSummary,
+      isRemote: job.isRemote,
+    });
 
     rows[i] = {
       ordinal: i,
@@ -248,10 +285,12 @@ function normalizeRows(scoredJobs: readonly ScoredJobRow[], nowMs: number): Norm
       transparencyScore: sanitizeFinite(rerank.transparencyScore),
       salaryMidUsd,
       hasSalary,
-      isRemote: job.isRemote ? 1 : 0,
+      isRemote: remoteClass.isRemote ? 1 : 0,
       isTechRole: job.isTechRole === false ? 0 : 1,
       ageHours: sanitizeFinite(ageHours),
       firstSeenAgeHours: sanitizeFinite(firstSeenAgeHours),
+      remoteScopeCode: encodeRemoteScope(remoteClass.remoteScope),
+      employmentTypeCode: encodeEmploymentType(job.employmentType),
     };
   }
   return rows;
@@ -315,7 +354,9 @@ function emptyMarketAnalytics(
       options.salaryMin !== undefined ||
       options.salaryMax !== undefined ||
       options.region !== undefined ||
-      options.techCategory !== undefined);
+      options.techCategory !== undefined ||
+      options.remoteScope !== undefined ||
+      options.employmentType !== undefined);
 
   return {
     generatedAt: nowMs,
@@ -340,6 +381,8 @@ function emptyMarketAnalytics(
     byTechCategory: [],
     bySeniority: [],
     byTargetGroup: [],
+    byRemoteScope: [],
+    byEmploymentType: [],
     salaryBands: SALARY_BANDS.map((b) => ({
       id: b.id,
       label: b.label,
@@ -422,6 +465,8 @@ export function computeMarketAnalyticsReference(
   const catAgg = new Map<number, { count: number; sum: number }>();
   const senAgg = new Map<number, { count: number; sum: number }>();
   const grpAgg = new Map<number, { count: number; sum: number }>();
+  const remoteScopeAgg = new Map<number, { count: number; sum: number }>();
+  const empTypeAgg = new Map<number, { count: number; sum: number }>();
 
   const bump = (map: Map<number, { count: number; sum: number }>, key: number, score: number) => {
     const prev = map.get(key);
@@ -453,6 +498,8 @@ export function computeMarketAnalyticsReference(
     bump(catAgg, r.techCategoryCode, r.compositeScore);
     bump(senAgg, r.seniorityCode, r.compositeScore);
     bump(grpAgg, r.targetGroupCode, r.compositeScore);
+    bump(remoteScopeAgg, r.remoteScopeCode, r.compositeScore);
+    bump(empTypeAgg, r.employmentTypeCode, r.compositeScore);
   }
 
   const mapToBuckets = <K extends string>(
@@ -516,10 +563,14 @@ export function computeMarketAnalyticsReference(
       options.salaryMin !== undefined ||
       options.salaryMax !== undefined ||
       options.region !== undefined ||
-      options.techCategory !== undefined)
+      options.techCategory !== undefined ||
+      options.remoteScope !== undefined ||
+      options.employmentType !== undefined)
   ) {
     const regionCode = options.region !== undefined ? encodeRegion(options.region) : undefined;
     const catCode = options.techCategory !== undefined ? encodeTechCategory(options.techCategory) : undefined;
+    const remoteScopeFilter = options.remoteScope;
+    const empCode = options.employmentType !== undefined ? encodeEmploymentType(options.employmentType) : undefined;
     const minScore = options.minScore;
     const sMin = options.salaryMin ?? 0;
     const sMax = options.salaryMax ?? 1_000_000_000;
@@ -548,6 +599,14 @@ export function computeMarketAnalyticsReference(
       if (minScore !== undefined && r.compositeScore < minScore) continue;
       if (regionCode !== undefined && r.regionCode !== regionCode) continue;
       if (catCode !== undefined && r.techCategoryCode !== catCode) continue;
+      if (remoteScopeFilter !== undefined) {
+        if (remoteScopeFilter === "all_remote") {
+          if (r.isRemote !== 1) continue;
+        } else if (r.remoteScopeCode !== encodeRemoteScope(remoteScopeFilter)) {
+          continue;
+        }
+      }
+      if (empCode !== undefined && r.employmentTypeCode !== empCode) continue;
       if (options.salaryMin !== undefined && (r.hasSalary !== 1 || r.salaryMidUsd < sMin)) continue;
       if (options.salaryMax !== undefined && (r.hasSalary !== 1 || r.salaryMidUsd >= sMax)) continue;
       matchingCount += 1;
@@ -593,6 +652,8 @@ export function computeMarketAnalyticsReference(
     byTechCategory: mapToBuckets(catAgg, TECH_CATEGORY_KEYS),
     bySeniority: mapToBuckets(senAgg, SENIORITY_KEYS),
     byTargetGroup: mapToBuckets(grpAgg, TARGET_GROUP_KEYS),
+    byRemoteScope: mapToBuckets(remoteScopeAgg, REMOTE_SCOPE_KEYS),
+    byEmploymentType: mapToBuckets(empTypeAgg, EMPLOYMENT_TYPE_KEYS),
     salaryBands,
     scoreBands,
     ...(filtered ? { filtered } : {}),
@@ -649,6 +710,8 @@ export class RulJobAnalyticsSnapshot {
       const techRoles = new Float64Array(n);
       const ages = new Float64Array(n);
       const firstSeenAges = new Float64Array(n);
+      const remoteScopes = new Float64Array(n);
+      const employmentTypes = new Float64Array(n);
 
       for (let i = 0; i < n; i++) {
         const r = this.rows[i]!;
@@ -668,6 +731,8 @@ export class RulJobAnalyticsSnapshot {
         techRoles[i] = r.isTechRole;
         ages[i] = r.ageHours;
         firstSeenAges[i] = r.firstSeenAgeHours;
+        remoteScopes[i] = r.remoteScopeCode;
+        employmentTypes[i] = r.employmentTypeCode;
         if (r.hasSalary === 1) salCount += 1;
       }
 
@@ -688,6 +753,8 @@ export class RulJobAnalyticsSnapshot {
       engine.add_column(JOBS_TABLE, techRoles);
       engine.add_column(JOBS_TABLE, ages);
       engine.add_column(JOBS_TABLE, firstSeenAges);
+      engine.add_column(JOBS_TABLE, remoteScopes);
+      engine.add_column(JOBS_TABLE, employmentTypes);
       engine.build_pk_index(JOBS_TABLE, COL.JOB_ORDINAL);
 
       // Secondary PK-indexed table for O(log N) score tier range queries.
@@ -781,6 +848,8 @@ export class RulJobAnalyticsSnapshot {
     const byTechCategory = buildBreakdownFromGroupBy(readGroupByResult(e.group_by(JOBS_TABLE, COL.TECH_CATEGORY, COL.COMPOSITE_SCORE)), TECH_CATEGORY_KEYS);
     const bySeniority = buildBreakdownFromGroupBy(readGroupByResult(e.group_by(JOBS_TABLE, COL.SENIORITY, COL.COMPOSITE_SCORE)), SENIORITY_KEYS);
     const byTargetGroup = buildBreakdownFromGroupBy(readGroupByResult(e.group_by(JOBS_TABLE, COL.TARGET_GROUP, COL.COMPOSITE_SCORE)), TARGET_GROUP_KEYS);
+    const byRemoteScope = buildBreakdownFromGroupBy(readGroupByResult(e.group_by(JOBS_TABLE, COL.REMOTE_SCOPE, COL.COMPOSITE_SCORE)), REMOTE_SCOPE_KEYS);
+    const byEmploymentType = buildBreakdownFromGroupBy(readGroupByResult(e.group_by(JOBS_TABLE, COL.EMPLOYMENT_TYPE, COL.COMPOSITE_SCORE)), EMPLOYMENT_TYPE_KEYS);
 
     // 4. Q3 range_count_sum frames over PK-indexed salary and score tables
     const salaryBands: MarketRangeBucket[] = SALARY_BANDS.map((band) => {
@@ -829,7 +898,9 @@ export class RulJobAnalyticsSnapshot {
         options.salaryMin !== undefined ||
         options.salaryMax !== undefined ||
         options.region !== undefined ||
-        options.techCategory !== undefined)
+        options.techCategory !== undefined ||
+        options.remoteScope !== undefined ||
+        options.employmentType !== undefined)
     ) {
       const minScoreVal = options.minScore;
       let minScoreCount: number | undefined;
@@ -859,12 +930,22 @@ export class RulJobAnalyticsSnapshot {
       // Conjunctive count across multiple optional predicates
       const regionCode = options.region !== undefined ? encodeRegion(options.region) : undefined;
       const catCode = options.techCategory !== undefined ? encodeTechCategory(options.techCategory) : undefined;
+      const remoteScopeFilter = options.remoteScope;
+      const empCode = options.employmentType !== undefined ? encodeEmploymentType(options.employmentType) : undefined;
       let matchingCount = 0;
       let matchingScoreSum = 0;
       for (const r of this.rows) {
         if (minScoreVal !== undefined && r.compositeScore < minScoreVal) continue;
         if (regionCode !== undefined && r.regionCode !== regionCode) continue;
         if (catCode !== undefined && r.techCategoryCode !== catCode) continue;
+        if (remoteScopeFilter !== undefined) {
+          if (remoteScopeFilter === "all_remote") {
+            if (r.isRemote !== 1) continue;
+          } else if (r.remoteScopeCode !== encodeRemoteScope(remoteScopeFilter)) {
+            continue;
+          }
+        }
+        if (empCode !== undefined && r.employmentTypeCode !== empCode) continue;
         if (options.salaryMin !== undefined && (r.hasSalary !== 1 || r.salaryMidUsd < sMin)) continue;
         if (options.salaryMax !== undefined && (r.hasSalary !== 1 || r.salaryMidUsd >= sMax)) continue;
         matchingCount += 1;
@@ -907,6 +988,8 @@ export class RulJobAnalyticsSnapshot {
       byTechCategory,
       bySeniority,
       byTargetGroup,
+      byRemoteScope,
+      byEmploymentType,
       salaryBands,
       scoreBands,
       ...(filtered ? { filtered } : {}),

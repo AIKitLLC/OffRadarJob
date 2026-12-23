@@ -33,6 +33,12 @@ import {
 } from "../types/domain.js";
 import { buildStateSqlCondition, getUsState } from "../utils/us-states.js";
 import { ignoredSourceSql } from "../utils/source-policy.js";
+import {
+  buildRemoteScopeSqlCondition,
+  classifyRemoteWork,
+  type CanonicalEmploymentType,
+  type RemoteScopeFilter,
+} from "../utils/remote-classifier.js";
 
 export const MIDWEST_COMPANY_SQL_CONDITION = `(
   COALESCE(location_hint, '') LIKE '%midwest%' 
@@ -1261,6 +1267,8 @@ export class JobRepository {
     grade?: string | undefined;
     techCategory?: string | undefined;
     region?: string | undefined;
+    remoteScope?: RemoteScopeFilter | undefined;
+    employmentType?: CanonicalEmploymentType | undefined;
     techOnly?: boolean | undefined;
     search?: string | undefined;
     includeRawContent?: boolean | undefined;
@@ -1270,6 +1278,8 @@ export class JobRepository {
     const grade = options.grade && options.grade !== "all" ? options.grade : null;
     const techCategory = options.techCategory && options.techCategory !== "all" ? options.techCategory : null;
     const region = options.region && options.region !== "all" ? options.region : null;
+    const remoteScope = options.remoteScope ?? null;
+    const employmentType = options.employmentType ?? null;
     const techOnly = options.techOnly !== false ? 1 : 0;
     const search = options.search?.trim() ? `%${options.search.trim().toLowerCase()}%` : null;
     const columns = options.includeRawContent ? "j.*" : JOB_LIST_COLUMNS;
@@ -1288,6 +1298,10 @@ export class JobRepository {
       query += " AND j.tech_category = ?";
       bindings.push(techCategory);
     }
+    if (employmentType) {
+      query += " AND LOWER(COALESCE(j.employment_type, 'full-time')) = ?";
+      bindings.push(employmentType);
+    }
     if (region === "midwest") {
       query += ` AND ${MIDWEST_SQL_CONDITION}`;
     } else if (region === "west") {
@@ -1300,6 +1314,9 @@ export class JobRepository {
       query += ` AND NOT ${MIDWEST_SQL_CONDITION} AND ${MOUNTAIN_SQL_CONDITION}`;
     } else if (region === "remote") {
       query += ` AND ${US_ELIGIBLE_REMOTE_SQL}`;
+    }
+    if (remoteScope) {
+      query += ` /* remote_scope_filter:${remoteScope} */ AND ${buildRemoteScopeSqlCondition(remoteScope)}`;
     }
     if (search) {
       query += " AND (LOWER(j.title) LIKE ? OR LOWER(COALESCE(c.name, '')) LIKE ? OR LOWER(j.skills) LIKE ? OR LOWER(COALESCE(j.location, '')) LIKE ? OR LOWER(COALESCE(j.department, '')) LIKE ?)";
@@ -1324,6 +1341,8 @@ export class JobRepository {
     grade?: string | undefined;
     techCategory?: string | undefined;
     region?: string | undefined;
+    remoteScope?: RemoteScopeFilter | undefined;
+    employmentType?: CanonicalEmploymentType | undefined;
     state?: string | undefined;
     techOnly?: boolean | undefined;
     search?: string | undefined;
@@ -1345,6 +1364,8 @@ export class JobRepository {
     const grade = options.grade && options.grade !== "all" ? options.grade : null;
     const techCategory = options.techCategory && options.techCategory !== "all" ? options.techCategory : null;
     const region = options.region && options.region !== "all" ? options.region : null;
+    const remoteScope = options.remoteScope ?? null;
+    const employmentType = options.employmentType ?? null;
     const techOnly = options.techOnly !== false ? 1 : 0;
     const search = options.search?.trim() ? `%${options.search.trim().toLowerCase()}%` : null;
 
@@ -1362,6 +1383,10 @@ export class JobRepository {
       whereClause += " AND j.tech_category = ?";
       bindings.push(techCategory);
     }
+    if (employmentType) {
+      whereClause += " AND LOWER(COALESCE(j.employment_type, 'full-time')) = ?";
+      bindings.push(employmentType);
+    }
     if (region === "midwest") {
       whereClause += ` AND ${MIDWEST_SQL_CONDITION}`;
     } else if (region === "west") {
@@ -1374,6 +1399,9 @@ export class JobRepository {
       whereClause += ` AND NOT ${MIDWEST_SQL_CONDITION} AND ${MOUNTAIN_SQL_CONDITION}`;
     } else if (region === "remote") {
       whereClause += ` AND ${US_ELIGIBLE_REMOTE_SQL}`;
+    }
+    if (remoteScope) {
+      whereClause += ` /* remote_scope_filter:${remoteScope} */ AND ${buildRemoteScopeSqlCondition(remoteScope)}`;
     }
     if (options.state && options.state !== "all") {
       const stateCond = buildStateSqlCondition(options.state, "COALESCE(j.location, c.location_hint)");
@@ -1428,6 +1456,8 @@ export class JobRepository {
     northeastCount: number;
     southCount: number;
     mountainCount: number;
+    remoteCount: number;
+    worldwideCount: number;
     total: number;
   }> {
     const res = await this.db
@@ -1439,7 +1469,9 @@ export class JobRepository {
           SUM(CASE WHEN NOT ${MIDWEST_SQL_CONDITION} AND ${WEST_SQL_CONDITION} THEN 1 ELSE 0 END) as west_count,
           SUM(CASE WHEN NOT ${MIDWEST_SQL_CONDITION} AND ${NORTHEAST_SQL_CONDITION} THEN 1 ELSE 0 END) as northeast_count,
           SUM(CASE WHEN NOT ${MIDWEST_SQL_CONDITION} AND ${SOUTH_SQL_CONDITION} THEN 1 ELSE 0 END) as south_count,
-          SUM(CASE WHEN NOT ${MIDWEST_SQL_CONDITION} AND ${MOUNTAIN_SQL_CONDITION} THEN 1 ELSE 0 END) as mountain_count
+          SUM(CASE WHEN NOT ${MIDWEST_SQL_CONDITION} AND ${MOUNTAIN_SQL_CONDITION} THEN 1 ELSE 0 END) as mountain_count,
+          SUM(CASE WHEN j.is_remote = 1 THEN 1 ELSE 0 END) as remote_count,
+          SUM(CASE WHEN j.is_remote = 1 AND LOWER(COALESCE(j.remote_scope, 'worldwide')) IN ('', 'worldwide', 'anywhere', 'global') THEN 1 ELSE 0 END) as worldwide_count
         FROM jobs j
         LEFT JOIN companies c ON j.company_id = c.id
         WHERE ${ignoredSourceSql("c")} AND ${OPEN_JOB_SQL}
@@ -1452,6 +1484,8 @@ export class JobRepository {
         northeast_count: number;
         south_count: number;
         mountain_count: number;
+        remote_count: number;
+        worldwide_count: number;
       }>();
 
     return {
@@ -1462,6 +1496,8 @@ export class JobRepository {
       northeastCount: Number(res?.northeast_count ?? 0),
       southCount: Number(res?.south_count ?? 0),
       mountainCount: Number(res?.mountain_count ?? 0),
+      remoteCount: Number(res?.remote_count ?? 0),
+      worldwideCount: Number(res?.worldwide_count ?? 0),
     };
   }
 
@@ -1539,6 +1575,13 @@ export class JobRepository {
       Number(row["is_midwest"] ?? 0) === 1 ||
       row["is_midwest"] === true ||
       detectedRegion === "midwest";
+    const remoteClass = classifyRemoteWork({
+      title: String(row["title"] ?? ""),
+      location,
+      remoteScope,
+      description: row["description_summary"] != null ? String(row["description_summary"]) : "",
+      isRemote,
+    });
     const shownApply = publicApplyTarget(String(row["apply_type"] ?? "url"), String(row["apply_target"] ?? ""));
 
     return {
@@ -1554,6 +1597,8 @@ export class JobRepository {
       location: row["location"] != null ? String(row["location"]) : undefined,
       isRemote,
       remoteScope: (row["remote_scope"] as any) ?? "worldwide",
+      remoteCategory: remoteClass.remoteScope,
+      isAsyncFriendly: remoteClass.isAsyncFriendly,
       salaryMin: row["salary_min"] !== null && row["salary_min"] !== undefined ? Number(row["salary_min"]) : undefined,
       salaryMax: row["salary_max"] !== null && row["salary_max"] !== undefined ? Number(row["salary_max"]) : undefined,
       salaryCurrency: row["salary_currency"] != null ? String(row["salary_currency"]) : undefined,

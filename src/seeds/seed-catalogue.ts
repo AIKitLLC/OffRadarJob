@@ -20,6 +20,7 @@ export interface SeedTarget {
     | "ai_ml"
     | "systems_infra"
     | "micro_saas"
+    | "remote_global"
     | "community_feed";
   headcount?: string;
   notes?: string;
@@ -134,7 +135,31 @@ export const CURATED_SEEDS: SeedTarget[] = [
   { url: "https://cal.com", name: "Cal.com", region: "Remote US", category: "micro_saas", headcount: "15-30", notes: "Open source scheduling infrastructure" },
   { url: "https://posthog.com", name: "PostHog", region: "Remote US", category: "micro_saas", headcount: "40-80", notes: "All-in-one product analytics suite" },
   { url: "https://trigger.dev", name: "Trigger.dev", region: "Remote US", category: "micro_saas", headcount: "5-15", notes: "Background jobs framework for TypeScript" },
-  { url: "https://inngest.com", name: "Inngest", region: "Remote US", category: "micro_saas", headcount: "10-25", notes: "Event-driven durable execution engine" }
+  { url: "https://inngest.com", name: "Inngest", region: "Remote US", category: "micro_saas", headcount: "10-25", notes: "Event-driven durable execution engine" },
+
+  // ===========================================================================
+  // 6. GLOBAL & ALL-TYPE REMOTE-FIRST COMPANIES (Worldwide, Americas, EMEA, APAC, Async)
+  // ===========================================================================
+  { url: "https://about.gitlab.com", name: "GitLab", region: "Worldwide / Remote", category: "remote_global", headcount: "1500+", notes: "Handbook-first async DevSecOps platform hiring globally" },
+  { url: "https://automattic.com", name: "Automattic", region: "Worldwide / Remote", category: "remote_global", headcount: "1500+", notes: "Distributed makers of WordPress.com, WooCommerce, Tumblr" },
+  { url: "https://zapier.com", name: "Zapier", region: "Worldwide / Remote", category: "remote_global", headcount: "700+", notes: "All-remote workflow automation company" },
+  { url: "https://buffer.com", name: "Buffer", region: "Worldwide / Remote", category: "remote_global", headcount: "70-90", notes: "Transparent async-first social media SaaS" },
+  { url: "https://doist.com", name: "Doist", region: "Worldwide / Remote", category: "remote_global", headcount: "90-120", notes: "Makers of Todoist and Twist, async-first across 30+ countries" },
+  { url: "https://ghost.org", name: "Ghost Foundation", region: "Worldwide / Remote", category: "remote_global", headcount: "30-45", notes: "Independent open-source publishing platform" },
+  { url: "https://deel.com", name: "Deel", region: "Worldwide / Remote", category: "remote_global", headcount: "2000+", notes: "Global payroll and compliance platform" },
+  { url: "https://remote.com", name: "Remote", region: "Worldwide / Remote", category: "remote_global", headcount: "1000+", notes: "Global HR and EOR infrastructure, async-first" },
+  { url: "https://helpscout.com", name: "Help Scout", region: "Americas / EMEA Remote", category: "remote_global", headcount: "100-150", notes: "Customer communication SaaS, fully remote" },
+  { url: "https://kit.com", name: "Kit", region: "Americas / Remote", category: "remote_global", headcount: "80-120", notes: "Email-first creator platform, distributed team" },
+  { url: "https://gumroad.com", name: "Gumroad", region: "Worldwide / Remote", category: "remote_global", headcount: "20-40", notes: "Creator commerce platform, async contract-friendly" },
+  { url: "https://sourcegraph.com", name: "Sourcegraph", region: "Americas / EMEA Remote", category: "remote_global", headcount: "200-350", notes: "Code intelligence and AI coding platform" },
+  { url: "https://toggl.com", name: "Toggl", region: "Worldwide / Remote", category: "remote_global", headcount: "100-140", notes: "Remote-first time tracking and planning suite" },
+  { url: "https://wikimediafoundation.org", name: "Wikimedia Foundation", region: "Worldwide / Remote", category: "remote_global", headcount: "600+", notes: "Nonprofit powering Wikipedia, global distributed staff" },
+  { url: "https://duckdblabs.com", name: "DuckDB Labs", region: "EMEA / Worldwide Remote", category: "remote_global", headcount: "20-40", notes: "In-process analytical SQL database engineering" },
+  { url: "https://fleetdm.com", name: "Fleet Device Management", region: "Worldwide / Remote", category: "remote_global", headcount: "50-100", notes: "Open-source device management, handbook-first" },
+  { url: "https://coder.com", name: "Coder", region: "US / Americas Remote", category: "remote_global", headcount: "80-120", notes: "Cloud development environments" },
+  { url: "https://grafana.com", name: "Grafana Labs", region: "Worldwide / Remote", category: "remote_global", headcount: "1000+", notes: "Open-source observability platform, remote-first" },
+  { url: "https://elastic.co", name: "Elastic", region: "Worldwide / Remote", category: "remote_global", headcount: "3000+", notes: "Distributed-by-design search AI company" },
+  { url: "https://mattermost.com", name: "Mattermost", region: "Worldwide / Remote", category: "remote_global", headcount: "120-200", notes: "Open-source collaboration for technical teams" }
 ];
 
 export function getCuratedSeedUrls(): string[] {
