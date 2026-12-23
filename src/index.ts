@@ -22,7 +22,13 @@ import {
   TECH_CATEGORY_KEYS,
   type MarketAnalyticsQueryOptions,
 } from "./analytics/rul-job-analytics.js";
-import { RUL_SQLITE_ENGINE_HEADER } from "./analytics/rul-sqlite-runtime.js";
+import {
+  RUL_SQLITE_ENGINE_HEADER,
+  registerRulSqliteWasm,
+} from "./analytics/rul-sqlite-runtime.js";
+import rulSqliteWasmModule from "./vendor/rul-sqlite-wasm/rul_sqlite_wasm_bg.wasm";
+
+registerRulSqliteWasm(rulSqliteWasmModule);
 import { runDatabaseHousekeeping } from "./services/db-housekeeping.js";
 import { RemoteFeedsHarvester } from "./harvesters/remote-feeds-harvester.js";
 import {
