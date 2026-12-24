@@ -93,6 +93,18 @@ import { DecisionApiService } from "./services/decision-api.js";
 import { CvTagCloudService } from "./services/cv-tag-cloud.js";
 import { handleCandidateMatchRoutes } from "./http/candidate-match-routes.js";
 import { handleCommunityRoutes } from "./http/community-routes.js";
+import {
+  buildWeeklyDigest,
+  clampDigestDays,
+  clampDigestLimit,
+} from "./community/weekly-digest.js";
+import { buildAllCuratedLists } from "./community/curated-lists.js";
+import {
+  DEFAULT_STATEMENT_BUDGET,
+  MAX_INGEST_BATCH_SIZE,
+  ingestPublicDataRecords,
+} from "./services/public-data-ingestor.js";
+import type { PublicCompanyRecord, PublicJobRecord } from "./public-data/schemas.js";
 import { CURATED_LIST_SLUGS } from "./community/curated-lists.js";
 import { CandidateMatchService } from "./pipeline/candidate-match-service.js";
 import { LINK_CHECK_CRON, runLinkQualityCron } from "./services/link-quality-cron.js";
@@ -3639,6 +3651,118 @@ export default {
         const msg = err instanceof Error ? err.message : String(err);
         return Response.json({ error: msg }, { status: 500 });
       }
+    }
+
+    // 15e. Admin API: Weekly Off-Radar Community Digest (Issue #38)
+    if (path === "/api/admin/community/weekly-digest" && request.method === "GET") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const rawDays = Number(url.searchParams.get("days") ?? "7");
+      const rawLimit = Number(url.searchParams.get("limit") ?? "10");
+      const days = clampDigestDays(Number.isFinite(rawDays) ? rawDays : 7);
+      const limit = clampDigestLimit(Number.isFinite(rawLimit) ? rawLimit : 10);
+      const nowMs = Date.now();
+      const jobsRes = await jobRepo.listPaged({ page: 1, limit: 250, techOnly: true });
+      const companiesMap = await companyRepo.findByIds(jobsRes.items.map((j) => j.companyId));
+      const reranker = new JdRerankerService();
+      const report = reranker.generateRealtimeReport(jobsRes.items, companiesMap, nowMs);
+      const allLists = buildAllCuratedLists({
+        jobs: jobsRes.items,
+        companies: Array.from(companiesMap.values()),
+        nowMs,
+      });
+      const curatedListCounts: Record<string, number> = {};
+      for (const summary of allLists.summaries) {
+        curatedListCounts[summary.slug] = summary.count;
+      }
+      const digest = await buildWeeklyDigest({
+        jobs: jobsRes.items,
+        companiesMap,
+        days,
+        limit,
+        nowMs,
+        curatedListCounts,
+        analytics: report.analytics,
+        baseUrl: resolvePublicOrigin(url),
+      });
+      return Response.json(digest, {
+        headers: {
+          "Cache-Control": "private, no-store",
+          "X-Analytics-Engine": RUL_SQLITE_ENGINE_HEADER,
+        },
+      });
+    }
+
+    // 15f. Admin API: Bidirectional GitHub Public Data -> D1 Sync (Bounded)
+    if (path === "/api/admin/sync/public-data" && request.method === "POST") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const body = (await request.json().catch(() => null)) as {
+        companies?: unknown;
+        jobs?: unknown;
+        dryRun?: unknown;
+        statementBudgetLimit?: unknown;
+      } | null;
+      if (!body || typeof body !== "object") {
+        return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+      }
+      const rawCompanies = Array.isArray(body.companies) ? body.companies : [];
+      const rawJobs = Array.isArray(body.jobs) ? body.jobs : [];
+      if (rawCompanies.length > MAX_INGEST_BATCH_SIZE || rawJobs.length > MAX_INGEST_BATCH_SIZE) {
+        return Response.json(
+          { error: `Batch exceeds MAX_INGEST_BATCH_SIZE (${MAX_INGEST_BATCH_SIZE})` },
+          { status: 400 }
+        );
+      }
+      const dryRun = body.dryRun === true;
+      const statementBudgetLimit =
+        typeof body.statementBudgetLimit === "number" && Number.isFinite(body.statementBudgetLimit)
+          ? body.statementBudgetLimit
+          : DEFAULT_STATEMENT_BUDGET;
+
+      const ingestInput = {
+        db: env.DB,
+        companies: rawCompanies as PublicCompanyRecord[],
+        jobs: rawJobs as PublicJobRecord[],
+        dryRun,
+        statementBudgetLimit,
+      };
+
+      if (dryRun) {
+        const result = await ingestPublicDataRecords(ingestInput);
+        return Response.json({ success: true, result }, { status: 200 });
+      }
+
+      ctx.waitUntil(
+        (async () => {
+          const result = await ingestPublicDataRecords(ingestInput);
+          rulJobAnalyticsCache.invalidate();
+          await logRepo.log({
+            id: `log_sync_pubdata_${Date.now()}`,
+            agentName: "PublicDataIngestor",
+            targetUrl: "github:AIKitLLC/OffRadarJob/data/published",
+            status: "success",
+            message: `Synced public data: ${result.companiesUpserted} companies, ${result.jobsUpserted} jobs (${result.rejected.length} rejected, ${result.statementsUsed} statements).`,
+            durationMs: result.durationMs,
+            createdAt: Date.now(),
+          });
+        })().catch((err) => {
+          console.error("[AdminSyncPublicData] Background public-data ingest failed:", err);
+        })
+      );
+
+      return Response.json(
+        {
+          success: true,
+          status: "accepted",
+          companiesReceived: rawCompanies.length,
+          jobsReceived: rawJobs.length,
+          statementBudgetLimit,
+        },
+        { status: 202 }
+      );
     }
 
     // 15d. Admin API: Harvest All-Type Remote Jobs (Remotive & Arbeitnow) — True Async 202
