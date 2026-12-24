@@ -25,6 +25,8 @@
     "contribute:scaffold": "tsx scripts/validate-contribution.ts --scaffold",
     "mcp:offline": "tsx src/mcp/offline-stdio.ts",
     "marketing:run": "tsx scripts/marketing-distribution.ts",
+    "trust:collect": "tsx scripts/collect-source-trust.ts",
+    "ci:summary": "tsx scripts/write-ci-summary.ts",
     "cf-db:init": "wrangler d1 execute DB --local --file=migrations/0001_initial_schema.sql"
   },
   "dependencies": {

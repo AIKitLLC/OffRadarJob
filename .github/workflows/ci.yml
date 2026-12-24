@@ -49,6 +49,9 @@ jobs:
         run: |
           node -e "import('node:sqlite').then(() => console.log('node:sqlite ready', process.version))"
           npm test
+      - name: Write CI Lens Job Summary
+        if: always()
+        run: npm run ci:summary
 
   deploy:
     name: migrate and deploy

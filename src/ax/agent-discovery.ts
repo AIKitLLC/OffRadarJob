@@ -46,7 +46,10 @@ export function renderLlmsTxt(origin: string): string {
 
 ## Open Data Exports & GitHub Contributions (No Auth Required)
 - \`GET ${base}/api/public-data/manifest\` — Open data manifest JSON (schemaVersion, license, counts, endpoints, contribution URLs, engine).
+- \`GET ${base}/api/public-data/source-trust.json\` — Tier 1 zero-auth source trust & OpenSSF Scorecard snapshot (never fabricates PASS for 403/404/429).
 - \`GET ${base}/api/brand-icons\` — Canonical project logos, ATS badges, tech-stack icons, and UI micro-icons JSON catalog (schemaVersion 1).
+- \`GET ${base}/badge/list/{slug}.svg\` — Dynamic SVG freshness SLA badge for a curated list.
+- \`GET ${base}/badge/source/{id}.svg\` — Dynamic SVG freshness & trust SLA badge for an open-data source.
 - \`GET ${base}/api/public-data/jobs.ndjson\` — Open jobs in canonical NDJSON (\`remote_scope\`, \`region\`, \`tech_only\`, \`limit\` 1..500, default 200; PII-free).
 - \`GET ${base}/api/public-data/companies.ndjson\` — Public companies in canonical NDJSON (\`region\`, \`limit\` 1..500, default 200; strips \`contactEmail\` and internal fields).
 - Curated Public Job Lists (HTML, JSON, RSS 2.0):
@@ -254,6 +257,26 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
         get: {
           summary: "Canonical JSON catalog of project logos, ATS brand badges, tech-stack icons, and UI micro-icons",
           responses: { "200": { description: "Brand icons catalog JSON" } },
+        },
+      },
+      "/api/public-data/source-trust.json": {
+        get: {
+          summary: "Tier 1 zero-auth GitHub reachability & OpenSSF Scorecard source trust snapshot",
+          responses: { "200": { description: "Source trust snapshot JSON" } },
+        },
+      },
+      "/badge/list/{slug}.svg": {
+        get: {
+          summary: "Dynamic SVG freshness SLA badge for a curated job list",
+          parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string", enum: [...CURATED_LIST_SLUGS] } }],
+          responses: { "200": { description: "SVG freshness badge" }, "404": { description: "Unknown list slug" } },
+        },
+      },
+      "/badge/source/{id}.svg": {
+        get: {
+          summary: "Dynamic SVG freshness & trust SLA badge for an open-data source",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "SVG source trust badge" }, "404": { description: "Unknown source id" } },
         },
       },
       "/api/public-data/jobs.ndjson": {
