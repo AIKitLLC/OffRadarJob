@@ -1,0 +1,104 @@
+name: Suggest a GitHub Source
+description: Propose a permissive-licensed GitHub repository or open feed for OffRadarJob's public data registry.
+title: "source: "
+labels:
+  - submission
+  - "submission:source"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        OffRadarJob only ingests sources with a **verified permissive SPDX license**:
+        `CC0-1.0`, `MIT`, `Apache-2.0`, `ISC`, `BSD-2-Clause`, `BSD-3-Clause`, `Unlicense`, or `CC-BY-4.0`.
+        Repositories with `NOASSERTION`, missing licenses, or copyleft/restrictive licenses will be rejected automatically.
+        Accepted proposals are emitted as `enabled: false` registry entries for maintainer review.
+
+  - type: input
+    id: source_name
+    attributes:
+      label: Source Name
+      description: Short human-readable name for the dataset or feed.
+      placeholder: "Awesome Remote Companies"
+    validations:
+      required: true
+
+  - type: input
+    id: github_repository
+    attributes:
+      label: GitHub Repository
+      description: Repository in `owner/repo` format or full `https://github.com/owner/repo` URL.
+      placeholder: "owner/repository"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: spdx_license
+    attributes:
+      label: SPDX License
+      description: Exact SPDX identifier reported by the repository's LICENSE file and GitHub API.
+      options:
+        - CC0-1.0
+        - MIT
+        - Apache-2.0
+        - ISC
+        - BSD-2-Clause
+        - BSD-3-Clause
+        - Unlicense
+        - CC-BY-4.0
+        - Other / Unclear
+    validations:
+      required: true
+
+  - type: dropdown
+    id: adapter
+    attributes:
+      label: Data Format / Adapter
+      description: Adapter that matches the source's structure.
+      options:
+        - awesome_remote_tsv
+        - remoteintech_profiles
+        - markdown_table_or_list
+        - github_issues_board
+        - json_listings
+        - offradar_public_api
+    validations:
+      required: true
+
+  - type: dropdown
+    id: record_kind
+    attributes:
+      label: Record Kind
+      description: Type of records published by this source.
+      options:
+        - jobs
+        - companies
+        - both
+    validations:
+      required: true
+
+  - type: textarea
+    id: paths_or_endpoint
+    attributes:
+      label: File Path(s) or Endpoint
+      description: Raw file path(s) inside the repo (one per line) or public endpoint path.
+      placeholder: "data/jobs.json\nREADME.md"
+    validations:
+      required: true
+
+  - type: textarea
+    id: attribution_notes
+    attributes:
+      label: Attribution / Notes
+      description: Required attribution wording, update cadence, approximate record count, and whether links point directly to employer career pages.
+      placeholder: "Updated weekly via PRs; links directly to employer career pages."
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: license_verification
+    attributes:
+      label: License Verification
+      description: Required before proposing an upstream data source.
+      options:
+        - label: I checked the repository's LICENSE file directly and confirmed it uses a permissive license allowing automated aggregation and redistribution with attribution.
+          required: true

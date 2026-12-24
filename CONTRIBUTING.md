@@ -39,6 +39,33 @@ Never run `wrangler deploy` or `wrangler d1 migrations apply --remote` from your
 
 Do not put secrets, API tokens, session cookies, or real candidate, employer, or customer data in issues, tests, fixtures, or commits. Sample data in this repository is synthetic.
 
+## Contributing open job, company, and source data
+
+OffRadarJob publishes a community-maintained, permissive-licensed open dataset under `data/published/` (`companies.ndjson`, `jobs.ndjson`, and `manifest.json`). You can contribute in two ways — no Cloudflare account or local deployment required:
+
+### Option A: GitHub Issue Forms (no git required)
+
+1. Open an issue using one of the structured forms:
+   - [Submit a Job](https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml) (`submission:job`) — direct employer career pages only.
+   - [Submit a Company](https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-company.yml) (`submission:company`) — official homepage and careers page.
+   - [Suggest a GitHub Source](https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-github-source.yml) (`submission:source`) — permissive SPDX-licensed upstream datasets only.
+2. Tick the required `CC0-1.0` public-domain waiver (or license verification checkbox for sources).
+3. Our `Contributor Submission` workflow automatically validates your issue, comments actionable feedback if anything needs fixing, and opens a pull request under `data/contributions/` for valid job/company entries. Source proposals are emitted as `enabled: false` JSON for maintainer review.
+
+### Option B: Pull request with JSON
+
+1. Add a JSON file under `data/contributions/jobs/<slug>.json` or `data/contributions/companies/<slug>.json` matching the schemas in `data/schemas/`.
+2. Alternatively, scaffold a template with `npm run contribute:scaffold`.
+3. Run checks locally before opening your PR:
+   ```bash
+   npm run typecheck
+   npm run contribute:validate
+   ```
+4. Never add aggregators, tracking parameters (`utm_*`, `gclid`, `fbclid`), copied copyrighted job descriptions (keep summaries concise, <= 320 chars), or personal emails/phone numbers.
+5. Upstream source proposals in `data/registry/sources.json` must use a verified permissive SPDX license: `CC0-1.0`, `MIT`, `Apache-2.0`, `ISC`, `BSD-2-Clause`, `BSD-3-Clause`, `Unlicense`, or `CC-BY-4.0`.
+
+See [docs/adr/0005-public-github-job-data-and-contributions.md](docs/adr/0005-public-github-job-data-and-contributions.md) and `data/LICENSE-DATA.md` for full licensing, attribution, and deduplication policies.
+
 ## Branch and pull-request flow
 
 1. Branch from `main` (or fork, then branch). Use a short, descriptive branch name.

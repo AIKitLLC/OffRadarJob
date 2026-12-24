@@ -1,0 +1,89 @@
+# Scheduled sync of permissive-licensed public GitHub job & company datasets.
+# Opens a pull request if data/published/ changed; NEVER pushes directly to main.
+# All third-party actions are pinned to full 40-char commit SHAs.
+# No default token scopes; the job grants only contents: write and pull-requests: write.
+# P0 policy: never runs wrangler deploy or remote D1 migrations.
+name: Public Data Sync
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: public-data-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: gather, build, and open PR if changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.3"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Gather verified permissive-license GitHub sources
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run public-data:gather
+
+      - name: Build deterministic published NDJSON dataset
+        run: npm run public-data:build
+
+      - name: Validate published dataset and contributions
+        run: npm run contribute:validate
+
+      - name: Check for dataset changes
+        id: diff
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain -- data/published)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git status --short -- data/published
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No changes in data/published/."
+          fi
+
+      - name: Open pull request with updated published dataset
+        if: steps.diff.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          token: ${{ github.token }}
+          add-paths: data/published
+          branch: data/public-sync
+          delete-branch: true
+          commit-message: "data(published): sync verified permissive-license open job datasets"
+          title: "data(published): automated public dataset sync"
+          body: |
+            Automated daily refresh of `data/published/` from verified permissive-licensed sources in `data/registry/sources.json` plus merged community entries in `data/contributions/`.
+
+            ### Checks executed
+            - `npm run public-data:gather` (strict SPDX allowlist, SSRF guard, zero PII)
+            - `npm run public-data:build` (deterministic sort, deduplication, staleness pruning, SHA-256 manifest)
+            - `npm run contribute:validate`
+
+            This workflow never pushes directly to `main`. Please review the manifest diff and merge when ready.
+          labels: |
+            data-sync
+            automated-pr

@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Open Data & Dataset Docs
+    url: https://github.com/AIKitLLC/OffRadarJob/tree/main/data/published
+    about: Browse published NDJSON job/company datasets, manifest checksums, and license attribution.
   - name: Questions and Q&A
     url: https://github.com/AIKitLLC/OffRadarJob/discussions
     about: Ask a question or start a discussion instead of opening an issue.

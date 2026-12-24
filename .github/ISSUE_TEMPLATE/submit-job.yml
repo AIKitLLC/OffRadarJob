@@ -1,0 +1,162 @@
+name: Submit a Job
+description: Contribute a direct employer tech job posting to OffRadarJob's open dataset (CC0-1.0).
+title: "job: "
+labels:
+  - submission
+  - "submission:job"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Submit a **direct employer career page** job posting (no aggregators, staffing spam, or tracking URLs like `utm_*`).
+        An automated workflow will validate your submission and open a pull request on your behalf.
+
+  - type: input
+    id: company_name
+    attributes:
+      label: Company Name
+      description: Legal or common employer name.
+      placeholder: "Acme Robotics"
+    validations:
+      required: true
+
+  - type: input
+    id: company_website
+    attributes:
+      label: Company Website
+      description: Official company homepage URL (HTTPS).
+      placeholder: "https://acmerobotics.example"
+    validations:
+      required: true
+
+  - type: input
+    id: job_title
+    attributes:
+      label: Job Title
+      description: Exact role title from the employer's posting.
+      placeholder: "Senior Backend Engineer (TypeScript)"
+    validations:
+      required: true
+
+  - type: input
+    id: location
+    attributes:
+      label: Location
+      description: City/region or remote eligibility wording.
+      placeholder: "Remote (Worldwide)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: remote_scope
+    attributes:
+      label: Remote Scope
+      description: Canonical remote eligibility category.
+      options:
+        - worldwide
+        - us_only
+        - americas
+        - emea_eu
+        - apac
+        - timezone_bound
+        - hybrid
+        - onsite
+    validations:
+      required: true
+
+  - type: dropdown
+    id: employment_type
+    attributes:
+      label: Employment Type
+      options:
+        - full-time
+        - part-time
+        - contract
+        - internship
+        - other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: seniority_level
+    attributes:
+      label: Seniority Level
+      options:
+        - intern
+        - new_grad
+        - junior
+        - mid
+        - senior
+        - lead
+        - founding
+    validations:
+      required: true
+
+  - type: dropdown
+    id: tech_category
+    attributes:
+      label: Tech Category
+      options:
+        - ai_ml
+        - backend_systems
+        - frontend_ui
+        - fullstack
+        - devops_cloud
+        - product_design
+        - other_tech
+    validations:
+      required: true
+
+  - type: input
+    id: direct_apply_url
+    attributes:
+      label: Direct Apply URL
+      description: Direct HTTPS link to the employer's job posting or ATS page (no utm_*, gclid, fbclid, or aggregator links).
+      placeholder: "https://jobs.acmerobotics.example/senior-backend-engineer"
+    validations:
+      required: true
+
+  - type: textarea
+    id: short_summary
+    attributes:
+      label: Short Summary
+      description: Concise original factual summary (maximum 320 characters). Do not copy full copyrighted job descriptions or include personal emails/phone numbers.
+      placeholder: "Build distributed edge ingestion APIs in TypeScript and SQLite. Async-friendly remote team."
+    validations:
+      required: true
+
+  - type: input
+    id: skills
+    attributes:
+      label: Skills
+      description: Comma-separated technical skills (no personal data).
+      placeholder: "TypeScript, PostgreSQL, Cloudflare Workers, SQLite"
+    validations:
+      required: false
+
+  - type: input
+    id: salary_range
+    attributes:
+      label: Salary Range (optional)
+      description: Format like `120000-160000 USD` if publicly disclosed.
+      placeholder: "130000-170000 USD"
+    validations:
+      required: false
+
+  - type: input
+    id: source_url
+    attributes:
+      label: Source URL (optional)
+      description: Public page or permissive GitHub repository where you found this role.
+      placeholder: "https://acmerobotics.example/careers"
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: license_waiver
+    attributes:
+      label: Public Domain Waiver (CC0-1.0)
+      description: Required to include this factual submission in the open dataset.
+      options:
+        - label: I affirm this submission contains only factual, non-personal data (no emails, phone numbers, or copied copyrighted descriptions) and dedicate it to the public domain under CC0-1.0.
+          required: true
