@@ -45,6 +45,24 @@ import {
 export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
 export const MAX_FETCH_BYTES = 2 * 1024 * 1024; // 2 MB per upstream file
 export const MAX_REMOTEINTECH_PROFILES = 150;
+export const OFFRADAR_API_PAGE_LIMIT = 100;
+export const DEFAULT_OFFRADAR_API_COMPANY_PAGES = 4;
+
+export interface OffRadarApiCohort {
+  label: string;
+  query: Readonly<Record<string, string>>;
+  maxPages: number;
+}
+
+export const DEFAULT_OFFRADAR_API_COHORTS: readonly OffRadarApiCohort[] = [
+  { label: "worldwide", query: { remote_scope: "worldwide" }, maxPages: 4 },
+  { label: "all_remote", query: { remote_scope: "all_remote" }, maxPages: 3 },
+  { label: "midwest", query: { region: "midwest" }, maxPages: 3 },
+  { label: "senior", query: { grade: "senior" }, maxPages: 3 },
+  { label: "new_grad", query: { grade: "new_grad" }, maxPages: 2 },
+  { label: "contract", query: { employment_type: "contract" }, maxPages: 2 },
+];
+
 export const USER_AGENT =
   "OffRadarJob-OpenData/1.0 (+https://github.com/AIKitLLC/OffRadarJob)";
 
@@ -1287,6 +1305,163 @@ export function parseOffRadarApiPayloads(
   return { companies, jobs, skipped };
 }
 
+function extractApiPaginationMeta(rawJson: string): {
+  itemCount: number;
+  hasNext: boolean;
+  totalPages: number | null;
+} {
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (Array.isArray(parsed)) {
+      return { itemCount: parsed.length, hasNext: false, totalPages: 1 };
+    }
+    if (parsed && typeof parsed === "object") {
+      const obj = parsed as Record<string, unknown>;
+      const items = Array.isArray(obj["items"])
+        ? obj["items"]
+        : Array.isArray(obj["data"])
+          ? obj["data"]
+          : [];
+      const pagination =
+        obj["pagination"] && typeof obj["pagination"] === "object"
+          ? (obj["pagination"] as Record<string, unknown>)
+          : null;
+      const hasNext = pagination?.["hasNext"] === true;
+      const totalPages =
+        typeof pagination?.["totalPages"] === "number" && Number.isFinite(pagination["totalPages"])
+          ? pagination["totalPages"]
+          : null;
+      return { itemCount: items.length, hasNext, totalPages };
+    }
+  } catch {
+    // caller handles JSON parse errors during payload parsing
+  }
+  return { itemCount: 0, hasNext: false, totalPages: null };
+}
+
+export async function gatherOffRadarPublicApi(
+  source: SourceRegistryEntry,
+  ctx: GatherContext = {},
+  options?: {
+    cohorts?: readonly OffRadarApiCohort[] | undefined;
+    companyPages?: number | undefined;
+    pageLimit?: number | undefined;
+  }
+): Promise<GatherResult> {
+  assertPermissiveLicense(source);
+  const now = ctx.now ?? new Date().toISOString();
+  const base = (source.endpoint ?? "https://jobs.ai-kit.net").replace(/\/+$/, "");
+  const pageLimit = Math.min(
+    options?.pageLimit ?? OFFRADAR_API_PAGE_LIMIT,
+    source.maxRecords ?? OFFRADAR_API_PAGE_LIMIT,
+    OFFRADAR_API_PAGE_LIMIT
+  );
+  const maxJobs = source.maxRecords ?? 900;
+  const maxCompanies = Math.min(source.maxRecords ?? 400, (options?.companyPages ?? DEFAULT_OFFRADAR_API_COMPANY_PAGES) * pageLimit);
+  const cohorts = options?.cohorts ?? DEFAULT_OFFRADAR_API_COHORTS;
+  const companyPages = options?.companyPages ?? DEFAULT_OFFRADAR_API_COMPANY_PAGES;
+
+  const companies: PublicCompanyRecord[] = [];
+  const jobs: PublicJobRecord[] = [];
+  const seenCompanyDomains = new Set<string>();
+  const seenJobIds = new Set<string>();
+  const warnings: string[] = [];
+  let skipped = 0;
+
+  if (source.kind === "jobs" || source.kind === "both") {
+    for (const cohort of cohorts) {
+      if (jobs.length >= maxJobs) break;
+      for (let page = 1; page <= cohort.maxPages; page++) {
+        if (jobs.length >= maxJobs) break;
+        const params = new URLSearchParams({
+          limit: String(pageLimit),
+          paged: "true",
+          page: String(page),
+          ...cohort.query,
+        });
+        const url = `${base}/api/jobs?${params.toString()}`;
+        try {
+          const jobsJson = await safeFetchText(url, {
+            fetchFn: ctx.fetchFn,
+            timeoutMs: ctx.timeoutMs,
+            maxBytes: ctx.maxBytes,
+          });
+          const res = parseOffRadarApiPayloads(
+            { jobsJson },
+            { ...source, kind: "jobs", maxRecords: maxJobs },
+            now
+          );
+          skipped += res.skipped;
+          for (const job of res.jobs) {
+            if (seenJobIds.has(job.id)) continue;
+            seenJobIds.add(job.id);
+            jobs.push(job);
+            if (jobs.length >= maxJobs) break;
+          }
+          const meta = extractApiPaginationMeta(jobsJson);
+          if (meta.itemCount === 0) break;
+          if (!meta.hasNext) break;
+          if (meta.totalPages !== null && page >= meta.totalPages) break;
+        } catch (err) {
+          warnings.push(
+            `jobs cohort=${cohort.label} page=${page}: ${err instanceof Error ? err.message : String(err)}`
+          );
+          break;
+        }
+      }
+    }
+  }
+
+  if (source.kind === "companies" || source.kind === "both") {
+    for (let page = 1; page <= companyPages; page++) {
+      if (companies.length >= maxCompanies) break;
+      const params = new URLSearchParams({
+        limit: String(pageLimit),
+        paged: "true",
+        page: String(page),
+      });
+      const url = `${base}/api/companies?${params.toString()}`;
+      try {
+        const companiesJson = await safeFetchText(url, {
+          fetchFn: ctx.fetchFn,
+          timeoutMs: ctx.timeoutMs,
+          maxBytes: ctx.maxBytes,
+        });
+        const res = parseOffRadarApiPayloads(
+          { companiesJson },
+          { ...source, kind: "companies", maxRecords: maxCompanies },
+          now
+        );
+        skipped += res.skipped;
+        for (const comp of res.companies) {
+          if (seenCompanyDomains.has(comp.domain)) continue;
+          seenCompanyDomains.add(comp.domain);
+          companies.push(comp);
+          if (companies.length >= maxCompanies) break;
+        }
+        const meta = extractApiPaginationMeta(companiesJson);
+        if (meta.itemCount === 0) break;
+        if (!meta.hasNext) break;
+        if (meta.totalPages !== null && page >= meta.totalPages) break;
+      } catch (err) {
+        warnings.push(
+          `companies page=${page}: ${err instanceof Error ? err.message : String(err)}`
+        );
+        break;
+      }
+    }
+  }
+
+  return {
+    sourceId: source.id,
+    license: source.license,
+    companies,
+    jobs,
+    warnings,
+    skipped,
+  };
+}
+
 // -----------------------------------------------------------------------------
 // Orchestrator
 // -----------------------------------------------------------------------------
@@ -1454,28 +1629,10 @@ export async function gatherFromSource(
     }
 
     case "offradar_public_api": {
-      const base = (source.endpoint ?? "https://jobs.ai-kit.net").replace(/\/+$/, "");
-      const limit = Math.min(source.maxRecords ?? 200, 200);
-      let jobsJson: string | undefined;
-      let companiesJson: string | undefined;
-
-      if (source.kind === "jobs" || source.kind === "both") {
-        jobsJson = await safeFetchText(`${base}/api/jobs?limit=${limit}&paged=true`, {
-          fetchFn: ctx.fetchFn,
-          timeoutMs: ctx.timeoutMs,
-          maxBytes: ctx.maxBytes,
-        });
-      }
-      if (source.kind === "companies" || source.kind === "both") {
-        companiesJson = await safeFetchText(`${base}/api/companies?limit=${limit}&paged=true`, {
-          fetchFn: ctx.fetchFn,
-          timeoutMs: ctx.timeoutMs,
-          maxBytes: ctx.maxBytes,
-        });
-      }
-      const res = parseOffRadarApiPayloads({ jobsJson, companiesJson }, source, now);
+      const res = await gatherOffRadarPublicApi(source, { ...ctx, now });
       companies.push(...res.companies);
       jobs.push(...res.jobs);
+      warnings.push(...res.warnings);
       skipped += res.skipped;
       break;
     }

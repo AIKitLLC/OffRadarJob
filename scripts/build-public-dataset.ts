@@ -20,6 +20,10 @@ import {
 } from "../src/public-data/builder.js";
 import type { GatheredSnapshot } from "../src/public-data/github-gather.js";
 import {
+  buildMarkdownLists,
+  writeMarkdownLists,
+} from "../src/public-data/markdown-lists.js";
+import {
   buildJsonSchemas,
   type PublicCompanyRecord,
   type PublicJobRecord,
@@ -110,6 +114,9 @@ function main(): void {
 
   writePublishedDataset(dataDir, output);
 
+  const markdownLists = buildMarkdownLists(output.jobs, output.manifest);
+  writeMarkdownLists(dataDir, markdownLists);
+
   const totalBytes =
     output.manifest.files.companies.bytes + output.manifest.files.jobs.bytes;
   console.log(
@@ -119,6 +126,12 @@ function main(): void {
       `${totalBytes} bytes total ` +
       `(deduped ${output.manifest.counts.deduplicatedCompanies} companies / ${output.manifest.counts.deduplicatedJobs} jobs, ` +
       `pruned ${output.manifest.counts.prunedStaleJobs} stale jobs).`
+  );
+  console.log(
+    `Markdown lists written to ${join(dataDir, "lists")}: ` +
+      `${markdownLists.files.length} curated tables + README.md, ` +
+      `${markdownLists.totalBytes} bytes total ` +
+      `(${markdownLists.files.map((f) => `${f.filename}=${f.renderedRows}/${f.totalMatching}`).join(", ")}).`
   );
 }
 
