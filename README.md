@@ -67,7 +67,17 @@ OffRadarJob exposes a stateless MCP `2026-07-28` server with full backward compa
 - **Agent Experience (AX)**: `/llms.txt`, `/llms-full.txt`, `/openapi.json` (OpenAPI 3.1.0), `/agents.html`, RFC 8288 `Link` discovery headers, and canonical `https://jobs.ai-kit.net/mcp` endpoint advertising.
 - **UX/UI/a11y**: Skip link, `<main>`, accessible `<button>` region & remote-type chips, `role="tablist"`, `aria-live="polite"` result summary, shimmer loading skeletons, URL filter sync, local bookmarks, copy-link, keyboard shortcuts (`/` & `Escape`), zero-result recovery, and `prefers-reduced-motion`.
 
-### 3c. 🧹 Automated D1 & Durable Object Housekeeping
+### 3c. 🌍 Open Job Data & Community Contributions
+OffRadarJob publishes deterministic, permissive-licensed job and company datasets alongside live public APIs:
+- **In-Repo Open Data (`data/published/`)**: `companies.ndjson`, `jobs.ndjson`, and `manifest.json` (SHA-256 checksums, source/license/scope breakdowns, staleness pruning, zero PII). Refreshed daily via PR by `.github/workflows/public-data-sync.yml` from verified sources in `data/registry/sources.json` plus merged entries in `data/contributions/`.
+- **Public Read-Only Endpoints (no auth required)**:
+  - `GET /api/public-data/manifest` — dataset metadata, counts, license summary, checksums, and contribution links.
+  - `GET /api/public-data/jobs.ndjson` — open jobs in canonical NDJSON (`remote_scope`, `region`, `tech_only`, `limit` 1..500).
+  - `GET /api/public-data/companies.ndjson` — public companies in canonical NDJSON (`region`, `limit` 1..500, no internal fields or contact emails).
+- **Zero-Network Offline MCP**: `npm run mcp:offline` automatically loads `data/published/*.ndjson` and `data/contributions/{companies,jobs}/*.json` into `rul-sqlite` v0.3.0 WASM alongside the built-in catalogue (`npm run mcp:offline -- --info` to inspect loaded counts).
+- **Contribute Data**: Open a structured [Submit a Job](https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml), [Submit a Company](https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-company.yml), or [Suggest a GitHub Source](https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-github-source.yml) issue, or submit a validated JSON PR under `data/contributions/`. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/adr/0005-public-github-job-data-and-contributions.md](docs/adr/0005-public-github-job-data-and-contributions.md).
+
+### 3d. 🧹 Automated D1 & Durable Object Housekeeping
 - `migrations/0025_analytics_and_housekeeping_indexes.sql` adds non-destructive indexes for analytics queries and bounded task pruning.
 - Daily cron invokes `runDatabaseHousekeeping()` to prune aged `crawl_logs`, `auth_sessions`, and **terminal-only** `crawl_tasks` (`completed`, `failed` — never `pending`, `queued`, or `running`).
 - `AdminAuthLimiter` and `MatchScanLimiter` Durable Objects automatically prune expired SQLite windows every 32 writes.

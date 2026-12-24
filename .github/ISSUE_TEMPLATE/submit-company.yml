@@ -1,0 +1,95 @@
+name: Submit a Company
+description: Add a remote-friendly or off-radar tech employer to OffRadarJob's open company dataset (CC0-1.0).
+title: "company: "
+labels:
+  - submission
+  - "submission:company"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Submit a primary employer website and official careers page (no aggregators, personal emails, or tracking parameters).
+        An automated workflow will validate your submission and open a pull request on your behalf.
+
+  - type: input
+    id: company_name
+    attributes:
+      label: Company Name
+      description: Official company name.
+      placeholder: "Northstar Labs"
+    validations:
+      required: true
+
+  - type: input
+    id: website_url
+    attributes:
+      label: Website URL
+      description: Primary HTTPS website URL.
+      placeholder: "https://northstarlabs.example"
+    validations:
+      required: true
+
+  - type: input
+    id: careers_page_url
+    attributes:
+      label: Careers Page URL
+      description: Direct HTTPS URL to the company's official careers or jobs page.
+      placeholder: "https://northstarlabs.example/careers"
+    validations:
+      required: true
+
+  - type: input
+    id: location
+    attributes:
+      label: Headquarters / Location
+      description: HQ city/state/country or primary operating region.
+      placeholder: "Chicago, IL / Distributed"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: remote_friendly
+    attributes:
+      label: Remote-Friendly
+      description: Does the company hire remote engineering or product talent?
+      options:
+        - "yes"
+        - "no"
+    validations:
+      required: true
+
+  - type: textarea
+    id: short_description
+    attributes:
+      label: Short Description
+      description: Concise factual summary of what the company builds (maximum 320 characters). Do not copy marketing pages verbatim or include personal contact info.
+      placeholder: "Developer tooling company building local-first SQLite replication engines."
+    validations:
+      required: true
+
+  - type: input
+    id: tech_stack
+    attributes:
+      label: Tech Stack
+      description: Comma-separated primary technologies (if publicly known).
+      placeholder: "Rust, TypeScript, SQLite, WebAssembly"
+    validations:
+      required: false
+
+  - type: input
+    id: team_size
+    attributes:
+      label: Team Size Estimate
+      description: Approximate team size band (optional).
+      placeholder: "11-50"
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: license_waiver
+    attributes:
+      label: Public Domain Waiver (CC0-1.0)
+      description: Required to include this factual submission in the open dataset.
+      options:
+        - label: I affirm this submission contains only factual, non-personal data (no emails, phone numbers, or copied copyrighted text) and dedicate it to the public domain under CC0-1.0.
+          required: true
