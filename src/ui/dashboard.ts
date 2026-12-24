@@ -1013,6 +1013,7 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       </div>
       <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
         <a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml" target="_blank" rel="noopener noreferrer" class="agent-link">+ Submit a Job</a>
+        <a href="/lists" class="agent-link">Curated Lists</a>
         <a href="/api/public-data/manifest" class="agent-link">Open Data</a>
         <a href="/agents.html" class="agent-link">🤖 AI Agents / MCP</a>
         <div id="auth-section" style="display: flex; align-items: center; gap: 8px;">
@@ -4329,6 +4330,7 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       </div>
       <nav aria-label="Footer navigation" style="display: flex; flex-wrap: wrap; gap: 14px; align-items: center;">
         <a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml" target="_blank" rel="noopener noreferrer" style="color: #7dd3fc; text-decoration: none;">Submit a Job</a>
+        <a href="/lists" style="color: #7dd3fc; text-decoration: none;">Curated Lists</a>
         <a href="/api/public-data/manifest" style="color: #7dd3fc; text-decoration: none;">Open Data</a>
         <a href="https://github.com/AIKitLLC/OffRadarJob/tree/main/data/published" target="_blank" rel="noopener noreferrer" style="color: #7dd3fc; text-decoration: none;">GitHub Dataset</a>
         <a href="/agents.html" style="color: #7dd3fc; text-decoration: none;">AI Agents / MCP</a>

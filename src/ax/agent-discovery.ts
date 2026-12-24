@@ -9,11 +9,14 @@ import {
   REMOTE_SCOPE_FILTER_KEYS,
 } from "../utils/remote-classifier.js";
 
+import { CURATED_LIST_SLUGS } from "../community/curated-lists.js";
+
 export function buildDiscoveryLinkHeader(): string {
   return [
     '</.well-known/mcp/server-card.json>; rel="describedby"; type="application/json"',
     '</llms.txt>; rel="alternate"; type="text/markdown"',
     '</openapi.json>; rel="service-desc"; type="application/json"',
+    '</api/lists>; rel="alternate"; type="application/json"',
   ].join(", ");
 }
 
@@ -44,6 +47,13 @@ export function renderLlmsTxt(origin: string): string {
 - \`GET ${base}/api/public-data/manifest\` — Open data manifest JSON (schemaVersion, license, counts, endpoints, contribution URLs, engine).
 - \`GET ${base}/api/public-data/jobs.ndjson\` — Open jobs in canonical NDJSON (\`remote_scope\`, \`region\`, \`tech_only\`, \`limit\` 1..500, default 200; PII-free).
 - \`GET ${base}/api/public-data/companies.ndjson\` — Public companies in canonical NDJSON (\`region\`, \`limit\` 1..500, default 200; strips \`contactEmail\` and internal fields).
+- Curated Public Job Lists (HTML, JSON, RSS 2.0):
+  - \`GET ${base}/lists\` — Index of all curated public job lists.
+  - \`GET ${base}/lists/{slug}\` — Curated list HTML page with OpenGraph and alternate RSS/JSON discovery links.
+  - \`GET ${base}/lists/{slug}/feed.xml\` — Valid RSS 2.0 feed for a curated list.
+  - \`GET ${base}/api/lists\` — JSON index of curated lists with item counts.
+  - \`GET ${base}/api/lists/{slug}\` — Curated list JSON with deterministic ordering and explainable \`reasons\`.
+  - Slugs: ${CURATED_LIST_SLUGS.map((slug) => `\`${slug}\``).join(", ")}.
 - In-repo published dataset: https://github.com/AIKitLLC/OffRadarJob/tree/main/data/published (\`data/published/jobs.ndjson\`, \`data/published/companies.ndjson\`, \`data/published/manifest.json\`).
 - Submit a Job: https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml
 - Submit a Company: https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-company.yml
@@ -105,6 +115,10 @@ export function renderLlmsFullTxt(origin: string): string {
 - \`timezone_bound\`: Specific timezone overlap (EST/PST/CST/UTC offsets).
 - \`hybrid\`: Flexible remote with periodic in-office days.
 - \`onsite\`: Primarily in-office roles.
+
+### Curated Public Job Lists & RSS 2.0 Feeds
+Every list deterministically filters open, valid-link, non-aggregator roles and returns explainable \`reasons\` per item:
+${CURATED_LIST_SLUGS.map((slug) => `- \`${slug}\`: ${base}/lists/${slug} (JSON: ${base}/api/lists/${slug}, RSS: ${base}/lists/${slug}/feed.xml)`).join("\n")}
 `;
 }
 
@@ -193,6 +207,39 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
         get: {
           summary: "List CV target employer archetypes",
           responses: { "200": { description: "Target groups directory JSON" } },
+        },
+      },
+      "/api/lists": {
+        get: {
+          summary: "Index of curated public job lists with counts, JSON API URLs, and RSS 2.0 feed URLs",
+          responses: { "200": { description: "Curated lists index JSON" } },
+        },
+      },
+      "/api/lists/{slug}": {
+        get: {
+          summary: "Get a curated public job list with deterministic ordering and explainable reasons",
+          parameters: [
+            { name: "slug", in: "path", required: true, schema: { type: "string", enum: [...CURATED_LIST_SLUGS] } },
+          ],
+          responses: {
+            "200": { description: "Curated list JSON" },
+            "404": { description: "Unknown curated list slug" },
+          },
+        },
+      },
+      "/lists/{slug}/feed.xml": {
+        get: {
+          summary: "Subscribe to a curated public job list via RSS 2.0 XML",
+          parameters: [
+            { name: "slug", in: "path", required: true, schema: { type: "string", enum: [...CURATED_LIST_SLUGS] } },
+          ],
+          responses: {
+            "200": {
+              description: "RSS 2.0 XML feed for the curated list",
+              content: { "application/rss+xml": { schema: { type: "string" } } },
+            },
+            "404": { description: "Unknown curated list slug" },
+          },
         },
       },
       "/api/public-data/manifest": {
@@ -343,6 +390,16 @@ npm run mcp:offline -- --snapshot ./jobs.json
 npm run mcp:offline -- --sqlite ./offradar.sqlite</pre>
     </section>
 
+    <section class="card" aria-labelledby="curated-lists-heading">
+      <h2 id="curated-lists-heading">Curated Public Job Lists &amp; RSS 2.0 Feeds</h2>
+      <p style="color: var(--muted);">Deterministic, valid-link, non-aggregator job collections with explainable inclusion reasons, HTML pages, JSON APIs, and RSS 2.0 feeds.</p>
+      <ul>
+        <li><a href="/lists">/lists</a> — Browse all curated public job lists</li>
+        <li><a href="/api/lists">/api/lists</a> — JSON index of all curated lists</li>
+        ${CURATED_LIST_SLUGS.map((slug) => `<li><a href="/lists/${slug}">/lists/${slug}</a> (<a href="/api/lists/${slug}">JSON</a> &middot; <a href="/lists/${slug}/feed.xml">RSS</a>)</li>`).join("\n        ")}
+      </ul>
+    </section>
+
     <section class="card" aria-labelledby="open-data-heading">
       <h2 id="open-data-heading">Open Data &amp; Community Contributions</h2>
       <p style="color: var(--muted);">Free, permissive-license NDJSON exports with zero auth required. Direct employer links only; emails and internal tokens are stripped.</p>
@@ -362,6 +419,9 @@ npm run mcp:offline -- --sqlite ./offradar.sqlite</pre>
       <pre>curl "${base}/api/jobs?remote_scope=worldwide&amp;paged=true&amp;limit=10"
 curl "${base}/api/jobs?remote_scope=all_remote&amp;employment_type=contract&amp;tech_only=false"
 curl "${base}/api/analytics/market?remote_scope=all_remote"
+curl "${base}/api/lists"
+curl "${base}/api/lists/midwest-gems"
+curl "${base}/lists/worldwide-remote/feed.xml"
 curl "${base}/api/public-data/manifest"
 curl "${base}/api/public-data/jobs.ndjson?remote_scope=worldwide&amp;limit=50"
 curl "${base}/api/public-data/companies.ndjson?region=remote&amp;limit=50"</pre>
