@@ -1,3 +1,10 @@
+import {
+  buildClientIconBundle,
+  renderProjectLogo,
+  renderProjectStripHtml,
+  renderUiIcon,
+} from "./brand-icons.js";
+
 export interface PublicDashboardStats {
   companiesCount: number;
   jobsCount: number;
@@ -68,8 +75,9 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
     : "";
   const jobsJsonLdText = options?.jobsJsonLd ? safeJsonLdForHtml(options.jobsJsonLd) : "{}";
   const adminLink = showAdmin
-    ? `<a href="/admin" id="admin-link" style="text-decoration: none; color: #38bdf8; font-size: 13px; font-weight: 600; padding: 6px 14px; border: 1px solid #1f2a44; border-radius: 8px; background: #131b2e;">⚙️ Admin</a>`
+    ? `<a href="/admin" id="admin-link" style="display:inline-flex;align-items:center;gap:6px;text-decoration: none; color: #38bdf8; font-size: 13px; font-weight: 600; padding: 6px 14px; border: 1px solid #1f2a44; border-radius: 8px; background: #131b2e;">${renderUiIcon("settings", { size: 14 })}<span>Admin</span></a>`
     : "";
+  const clientIconsJson = safeJsonLdForHtml(buildClientIconBundle());
   const seedIngest = showAdmin
     ? `<div class="crawl-trigger" id="seed-ingest">
       <h2>🚀 Ingest & Dispatch New Seed Domain</h2>
@@ -478,6 +486,100 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       font-size: 13px;
       color: var(--text-muted);
     }
+    .ui-icon { flex-shrink: 0; vertical-align: middle; }
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(168, 85, 247, 0.18));
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      box-shadow: 0 0 22px rgba(56, 189, 248, 0.18);
+      flex-shrink: 0;
+    }
+    .stat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .stat-icon-badge {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: #7dd3fc;
+      flex-shrink: 0;
+    }
+    .co-avatar {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .co-avatar img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #ffffff;
+    }
+    .ats-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--card-border);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .skill-chip { display: inline-flex; align-items: center; gap: 5px; }
+    .inline-ic { display: inline-flex; align-items: center; gap: 5px; }
+    .ecosystem-strip {
+      margin-top: 32px;
+      padding: 18px 20px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.85), rgba(19, 27, 46, 0.85));
+      border: 1px solid var(--card-border);
+    }
+    .ecosystem-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .project-strip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .project-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--card-border);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .project-pill:hover { transform: translateY(-1px); border-color: rgba(56, 189, 248, 0.65); color: #fff; }
+    .tab-btn { display: inline-flex; align-items: center; gap: 7px; }
+    .remote-chip { display: inline-flex; align-items: center; gap: 6px; }
+    .apply-btn { display: inline-flex; align-items: center; gap: 6px; }
+    .footer-link { display: inline-flex; align-items: center; gap: 5px; color: #7dd3fc; text-decoration: none; }
+    .footer-link:hover { color: #bae6fd; }
     .active-chip {
       display: inline-flex;
       align-items: center;
@@ -1044,15 +1146,19 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
   <a href="#main-content" class="skip-link">Skip to job listings</a>
   <div class="container">
     <header>
-      <div class="brand">
-        <h1><span>🎯</span> OffRadarJob Gatherer</h1>
-        <p>Direct-Hire Micro-Companies, US Hubs &amp; All-Type Remote Jobs</p>
+      <div class="brand" style="display:flex;align-items:center;gap:12px;">
+        <span class="brand-mark">${renderProjectLogo("offradarjob", { size: 22 })}</span>
+        <div>
+          <h1>OffRadarJob Gatherer</h1>
+          <p>Direct-Hire Micro-Companies, US Hubs &amp; All-Type Remote Jobs</p>
+        </div>
       </div>
-      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-        <a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml" target="_blank" rel="noopener noreferrer" class="agent-link">+ Submit a Job</a>
-        <a href="/lists" class="agent-link">Curated Lists</a>
-        <a href="/api/public-data/manifest" class="agent-link">Open Data</a>
-        <a href="/agents.html" class="agent-link">🤖 AI Agents / MCP</a>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml" target="_blank" rel="noopener noreferrer" class="agent-link">${renderUiIcon("plus", { size: 14 })}<span>Submit a Job</span></a>
+        <a href="/lists" class="agent-link">${renderUiIcon("layers", { size: 14 })}<span>Curated Lists</span></a>
+        <a href="/api/public-data/manifest" class="agent-link">${renderUiIcon("database", { size: 14 })}<span>Open Data</span></a>
+        <a href="/api/brand-icons" class="agent-link">${renderUiIcon("sparkles", { size: 14 })}<span>Icons API</span></a>
+        <a href="/agents.html" class="agent-link">${renderUiIcon("terminal", { size: 14 })}<span>AI Agents / MCP</span></a>
         <div id="auth-section" style="display: flex; align-items: center; gap: 8px;">
           <!-- Populated by JS -->
         </div>
@@ -1066,27 +1172,42 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
     <main id="main-content">
 
     <div class="midwest-banner">
-      <div class="midwest-banner-text">
-        <strong>🇺🇸 All 5 US Tech Regions</strong> — Discover off-radar tech jobs from vetted micro-companies & boutique studios: 📍 <strong>Midwest</strong> (Chicago, Indy, Twin Cities) • 🌲 <strong>West</strong> (SF Bay, Seattle, Portland) • 🗽 <strong>Northeast</strong> (NYC, Boston, Philly) • ☀️ <strong>South</strong> (Austin, Atlanta, Raleigh) • 🏔️ <strong>Mountain</strong> (Denver, Salt Lake City).
+      <div class="midwest-banner-text" style="display:flex;align-items:center;gap:12px;">
+        <span class="stat-icon-badge" style="color:#fda4af;background:rgba(244,63,94,0.16);border-color:rgba(244,63,94,0.35);">${renderUiIcon("compass", { size: 16 })}</span>
+        <div>
+          <strong>All 5 US Tech Regions</strong> — Discover off-radar tech jobs from vetted micro-companies &amp; boutique studios: <strong>Midwest</strong> (Chicago, Indy, Twin Cities) &bull; <strong>West</strong> (SF Bay, Seattle, Portland) &bull; <strong>Northeast</strong> (NYC, Boston, Philly) &bull; <strong>South</strong> (Austin, Atlanta, Raleigh) &bull; <strong>Mountain</strong> (Denver, Salt Lake City).
+        </div>
       </div>
-      <span class="midwest-tag">⭐ US Nationwide + Midwest Priority</span>
+      <span class="midwest-tag inline-ic">${renderUiIcon("globe", { size: 12 })}<span>US Nationwide + Midwest Priority</span></span>
     </div>
 
     <div class="stats-grid" id="stats-grid"${hasStats ? "" : " hidden"}>
       <div class="stat-card">
-        <span class="stat-label">Micro-Companies</span>
+        <div class="stat-head">
+          <span class="stat-label">Micro-Companies</span>
+          <span class="stat-icon-badge">${renderUiIcon("building", { size: 15 })}</span>
+        </div>
         <span class="stat-value" id="stat-companies">${hasStats ? ssrCount(stats!.companiesCount) : ""}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">Tech Jobs</span>
+        <div class="stat-head">
+          <span class="stat-label">Tech Jobs</span>
+          <span class="stat-icon-badge" style="color:#6ee7b7;background:rgba(16,185,129,0.12);border-color:rgba(16,185,129,0.28);">${renderUiIcon("briefcase", { size: 15 })}</span>
+        </div>
         <span class="stat-value" id="stat-jobs">${hasStats ? ssrCount(stats!.jobsCount) : ""}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">Senior / Founding</span>
+        <div class="stat-head">
+          <span class="stat-label">Senior / Founding</span>
+          <span class="stat-icon-badge" style="color:#c4b5fd;background:rgba(168,85,247,0.12);border-color:rgba(168,85,247,0.28);">${renderUiIcon("sparkles", { size: 15 })}</span>
+        </div>
         <span class="stat-value" id="stat-senior" style="color: #c084fc;">${hasStats ? ssrCount(stats!.seniorCount) : ""}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">Midwest Focus</span>
+        <div class="stat-head">
+          <span class="stat-label">Midwest Focus</span>
+          <span class="stat-icon-badge" style="color:#fda4af;background:rgba(244,63,94,0.12);border-color:rgba(244,63,94,0.28);">${renderUiIcon("compass", { size: 15 })}</span>
+        </div>
         <span class="stat-value" id="stat-midwest" style="color: #fb7185;">${midwestPct}</span>
       </div>
     </div>
@@ -1120,55 +1241,55 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
     <div class="region-pills-bar" role="group" aria-label="Filter by region">
       <button type="button" class="region-pill active" id="pill-all" aria-pressed="true" onclick="setRegionFilter('all')">
         <span class="pill-dot" style="background: #38bdf8;"></span>
-        <span>All US: <strong id="stat-reg-all">${hasStats ? ssrCount(stats!.jobsCount) : ""}</strong></span>
+        <span class="inline-ic">${renderUiIcon("globe", { size: 13 })}<span>All US: <strong id="stat-reg-all">${hasStats ? ssrCount(stats!.jobsCount) : ""}</strong></span></span>
       </button>
       <button type="button" class="region-pill" id="pill-remote" aria-pressed="false" onclick="setRemoteScopeChip('all_remote')">
         <span class="pill-dot" style="background: #a855f7;"></span>
-        <span>🌐 All Remote<strong id="stat-reg-remote"></strong></span>
+        <span class="inline-ic">${renderUiIcon("home-wifi", { size: 13 })}<span>All Remote<strong id="stat-reg-remote"></strong></span></span>
       </button>
       <button type="button" class="region-pill" id="pill-midwest" aria-pressed="false" onclick="setRegionFilter('midwest')">
         <span class="pill-dot" style="background: #f43f5e;"></span>
-        <span>📍 Midwest: <strong id="stat-reg-midwest">${ssrCount(rb?.midwest)}</strong></span>
+        <span class="inline-ic">${renderUiIcon("compass", { size: 13 })}<span>Midwest: <strong id="stat-reg-midwest">${ssrCount(rb?.midwest)}</strong></span></span>
       </button>
       <button type="button" class="region-pill" id="pill-west" aria-pressed="false" onclick="setRegionFilter('west')">
         <span class="pill-dot" style="background: #10b981;"></span>
-        <span>🌲 West: <strong id="stat-reg-west">${ssrCount(rb?.west)}</strong></span>
+        <span class="inline-ic">${renderUiIcon("map-pin", { size: 13 })}<span>West: <strong id="stat-reg-west">${ssrCount(rb?.west)}</strong></span></span>
       </button>
       <button type="button" class="region-pill" id="pill-northeast" aria-pressed="false" onclick="setRegionFilter('northeast')">
         <span class="pill-dot" style="background: #6366f1;"></span>
-        <span>🗽 Northeast: <strong id="stat-reg-northeast">${ssrCount(rb?.northeast)}</strong></span>
+        <span class="inline-ic">${renderUiIcon("building", { size: 13 })}<span>Northeast: <strong id="stat-reg-northeast">${ssrCount(rb?.northeast)}</strong></span></span>
       </button>
       <button type="button" class="region-pill" id="pill-south" aria-pressed="false" onclick="setRegionFilter('south')">
         <span class="pill-dot" style="background: #f59e0b;"></span>
-        <span>☀️ South: <strong id="stat-reg-south">${ssrCount(rb?.south)}</strong></span>
+        <span class="inline-ic">${renderUiIcon("zap", { size: 13 })}<span>South: <strong id="stat-reg-south">${ssrCount(rb?.south)}</strong></span></span>
       </button>
       <button type="button" class="region-pill" id="pill-mountain" aria-pressed="false" onclick="setRegionFilter('mountain')">
         <span class="pill-dot" style="background: #06b6d4;"></span>
-        <span>🏔️ Mountain: <strong id="stat-reg-mountain">${ssrCount(rb?.mountain)}</strong></span>
+        <span class="inline-ic">${renderUiIcon("layers", { size: 13 })}<span>Mountain: <strong id="stat-reg-mountain">${ssrCount(rb?.mountain)}</strong></span></span>
       </button>
     </div>
 
     <div class="remote-chips-bar" role="group" aria-label="Remote work types">
-      <button type="button" class="remote-chip" data-remote-chip="all_remote" aria-pressed="false" onclick="setRemoteScopeChip('all_remote')">🌐 All Remote</button>
-      <button type="button" class="remote-chip" data-remote-chip="worldwide" aria-pressed="false" onclick="setRemoteScopeChip('worldwide')">🌍 Worldwide / Anywhere</button>
-      <button type="button" class="remote-chip" data-remote-chip="us_only" aria-pressed="false" onclick="setRemoteScopeChip('us_only')">🇺🇸 Remote US</button>
-      <button type="button" class="remote-chip" data-remote-chip="americas" aria-pressed="false" onclick="setRemoteScopeChip('americas')">🌎 Americas</button>
-      <button type="button" class="remote-chip" data-remote-chip="emea_eu" aria-pressed="false" onclick="setRemoteScopeChip('emea_eu')">🇪🇺 EMEA / Europe</button>
-      <button type="button" class="remote-chip" data-remote-chip="apac" aria-pressed="false" onclick="setRemoteScopeChip('apac')">🌏 APAC</button>
-      <button type="button" class="remote-chip" data-remote-chip="timezone_bound" aria-pressed="false" onclick="setRemoteScopeChip('timezone_bound')">🕒 Timezone-Bound</button>
-      <button type="button" class="remote-chip" data-remote-chip="hybrid" aria-pressed="false" onclick="setRemoteScopeChip('hybrid')">🔀 Hybrid</button>
-      <button type="button" class="remote-chip" data-emp-chip="contract" aria-pressed="false" onclick="toggleEmploymentChip('contract')">📝 Contract / Freelance</button>
-      <button type="button" class="remote-chip" data-emp-chip="part-time" aria-pressed="false" onclick="toggleEmploymentChip('part-time')">⏰ Part-Time</button>
-      <button type="button" class="remote-chip" id="toggle-nontech-btn" aria-pressed="false" onclick="toggleIncludeNonTech()">✨ Include Non-Tech</button>
+      <button type="button" class="remote-chip" data-remote-chip="all_remote" aria-pressed="false" onclick="setRemoteScopeChip('all_remote')">${renderUiIcon("home-wifi", { size: 13 })}<span>All Remote</span></button>
+      <button type="button" class="remote-chip" data-remote-chip="worldwide" aria-pressed="false" onclick="setRemoteScopeChip('worldwide')">${renderUiIcon("globe", { size: 13 })}<span>Worldwide / Anywhere</span></button>
+      <button type="button" class="remote-chip" data-remote-chip="us_only" aria-pressed="false" onclick="setRemoteScopeChip('us_only')">${renderUiIcon("map-pin", { size: 13 })}<span>Remote US</span></button>
+      <button type="button" class="remote-chip" data-remote-chip="americas" aria-pressed="false" onclick="setRemoteScopeChip('americas')">${renderUiIcon("compass", { size: 13 })}<span>Americas</span></button>
+      <button type="button" class="remote-chip" data-remote-chip="emea_eu" aria-pressed="false" onclick="setRemoteScopeChip('emea_eu')">${renderUiIcon("globe", { size: 13 })}<span>EMEA / Europe</span></button>
+      <button type="button" class="remote-chip" data-remote-chip="apac" aria-pressed="false" onclick="setRemoteScopeChip('apac')">${renderUiIcon("globe", { size: 13 })}<span>APAC</span></button>
+      <button type="button" class="remote-chip" data-remote-chip="timezone_bound" aria-pressed="false" onclick="setRemoteScopeChip('timezone_bound')">${renderUiIcon("clock", { size: 13 })}<span>Timezone-Bound</span></button>
+      <button type="button" class="remote-chip" data-remote-chip="hybrid" aria-pressed="false" onclick="setRemoteScopeChip('hybrid')">${renderUiIcon("building", { size: 13 })}<span>Hybrid</span></button>
+      <button type="button" class="remote-chip" data-emp-chip="contract" aria-pressed="false" onclick="toggleEmploymentChip('contract')">${renderUiIcon("file-contract", { size: 13 })}<span>Contract / Freelance</span></button>
+      <button type="button" class="remote-chip" data-emp-chip="part-time" aria-pressed="false" onclick="toggleEmploymentChip('part-time')">${renderUiIcon("clock", { size: 13 })}<span>Part-Time</span></button>
+      <button type="button" class="remote-chip" id="toggle-nontech-btn" aria-pressed="false" onclick="toggleIncludeNonTech()">${renderUiIcon("sparkles", { size: 13 })}<span>Include Non-Tech</span></button>
     </div>
 
     ${seedIngest}
 
     <section class="filter-bar" aria-label="Job filters">
       <div class="nav-tabs" role="tablist" aria-label="Dashboard sections">
-        <button type="button" role="tab" aria-selected="true" aria-controls="tab-jobs" class="tab-btn active" onclick="switchTab('jobs')">Gathered Tech Jobs</button>
-        <button type="button" role="tab" aria-selected="false" aria-controls="tab-companies" class="tab-btn" onclick="switchTab('companies')">Micro-Companies Directory</button>
-        <button type="button" role="tab" aria-selected="false" aria-controls="tab-rerank" class="tab-btn" onclick="switchTab('rerank')">⚡ Real-time JD Ranking &amp; Decision CV</button>
+        <button type="button" role="tab" aria-selected="true" aria-controls="tab-jobs" class="tab-btn active" onclick="switchTab('jobs')">${renderUiIcon("briefcase", { size: 14 })}<span>Gathered Tech Jobs</span></button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="tab-companies" class="tab-btn" onclick="switchTab('companies')">${renderUiIcon("building", { size: 14 })}<span>Micro-Companies Directory</span></button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="tab-rerank" class="tab-btn" onclick="switchTab('rerank')">${renderUiIcon("zap", { size: 14 })}<span>Real-time JD Ranking &amp; Decision CV</span></button>
       </div>
       <div class="filter-controls">
         <input type="text" id="search-input" aria-label="Search roles, skills, or companies" placeholder="🔍 Search roles, tech, or companies... (press /)" class="region-select" style="min-width: 250px;" oninput="onSearchInput()" />
@@ -2441,13 +2562,84 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       }
     }
 
+    const ORJ_ICONS = ${clientIconsJson};
+    const ORJ_PALETTE = [
+      ['#7dd3fc', 'rgba(56,189,248,0.16)'],
+      ['#c4b5fd', 'rgba(168,85,247,0.16)'],
+      ['#6ee7b7', 'rgba(16,185,129,0.16)'],
+      ['#fcd34d', 'rgba(245,158,11,0.16)'],
+      ['#fda4af', 'rgba(244,63,94,0.16)'],
+      ['#67e8f9', 'rgba(6,182,212,0.16)'],
+      ['#a5b4fc', 'rgba(99,102,241,0.16)']
+    ];
+    function orjSvgElements(elems) {
+      return (elems || []).map(function(el) {
+        const attrs = Object.entries(el.attrs || {}).map(function(kv) {
+          return kv[0] + '="' + escapeHtml(String(kv[1])) + '"';
+        }).join(' ');
+        return '<' + el.tag + ' ' + attrs + '/>';
+      }).join('');
+    }
+    function orjIcon(key, size, color) {
+      const def = ORJ_ICONS.ui[key] || ORJ_ICONS.ui.sparkles;
+      if (!def) return '';
+      const sz = size || 13;
+      const col = color || 'currentColor';
+      return '<svg class="ui-icon" width="' + sz + '" height="' + sz + '" viewBox="' + escapeHtml(def.v) + '" fill="none" stroke="' + escapeHtml(col) + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + orjSvgElements(def.e) + '</svg>';
+    }
+    function orjHostOf(raw) {
+      if (!raw) return '';
+      try {
+        const u = new URL(raw.indexOf('://') > 0 ? raw : 'https://' + raw);
+        const h = (u.hostname || '').toLowerCase().replace(/^www\\./, '');
+        if (!h || h === 'localhost' || /^\\d+\\.\\d+\\.\\d+\\.\\d+$/.test(h) || h.indexOf('.') === -1) return '';
+        return h;
+      } catch (_) { return ''; }
+    }
+    function orjCompanyAvatar(name, domainOrUrl, logoUrl, size) {
+      const sz = size || 38;
+      const safeName = String(name || 'Company');
+      const parts = safeName.replace(/[^A-Za-z0-9\\s]/g, ' ').trim().split(/\\s+/).filter(Boolean);
+      const mono = parts.length === 0 ? 'OR' : (parts.length === 1 ? parts[0].slice(0, 2) : parts[0][0] + parts[1][0]).toUpperCase();
+      let hash = 0;
+      for (let i = 0; i < safeName.length; i++) hash = ((hash * 31) + safeName.charCodeAt(i)) >>> 0;
+      const pal = ORJ_PALETTE[hash % ORJ_PALETTE.length];
+      const host = orjHostOf(domainOrUrl);
+      const safeLogo = logoUrl && /^https:\\/\\//i.test(logoUrl) ? logoUrl : (host ? 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(host) + '&sz=64' : '');
+      const img = safeLogo ? '<img src="' + escapeHtml(safeLogo) + '" alt="" width="' + sz + '" height="' + sz + '" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">' : '';
+      return '<span class="co-avatar" aria-hidden="true" style="width:' + sz + 'px;height:' + sz + 'px;font-size:' + Math.max(10, Math.round(sz * 0.36)) + 'px;color:' + pal[0] + ';background:' + pal[1] + ';border-color:' + pal[0] + '44;"><span>' + escapeHtml(mono) + '</span>' + img + '</span>';
+    }
+    function orjAtsBadge(applyTarget) {
+      const host = orjHostOf(applyTarget);
+      let brand = ORJ_ICONS.ats[ORJ_ICONS.ats.length - 1];
+      if (host) {
+        for (let i = 0; i < ORJ_ICONS.ats.length; i++) {
+          const b = ORJ_ICONS.ats[i];
+          if (b.h && b.h.some(function(x) { return host === x || host.endsWith('.' + x); })) { brand = b; break; }
+        }
+      }
+      const svg = '<svg class="ui-icon" width="12" height="12" viewBox="' + escapeHtml(brand.v) + '" fill="none" stroke="' + escapeHtml(brand.c) + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + orjSvgElements(brand.e) + '</svg>';
+      return '<span class="ats-pill" style="color:' + escapeHtml(brand.c) + ';background:' + escapeHtml(brand.b) + ';border-color:' + escapeHtml(brand.c) + '44;">' + svg + '<span>' + escapeHtml(brand.l) + '</span></span>';
+    }
+    function orjTechChip(skill) {
+      const key = String(skill || '').trim().toLowerCase();
+      let match = null;
+      for (let i = 0; i < ORJ_ICONS.tech.length; i++) {
+        const t = ORJ_ICONS.tech[i];
+        if (t.id === key || t.l.toLowerCase() === key || (t.a && t.a.indexOf(key) !== -1)) { match = t; break; }
+      }
+      if (!match) return '<span class="tag skill-chip">' + escapeHtml(skill) + '</span>';
+      const svg = '<svg class="ui-icon" width="12" height="12" viewBox="' + escapeHtml(match.v) + '" fill="none" stroke="' + escapeHtml(match.c) + '" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + orjSvgElements(match.e) + '</svg>';
+      return '<span class="tag skill-chip" style="color:' + escapeHtml(match.c) + ';background:' + escapeHtml(match.b) + ';border-color:' + escapeHtml(match.c) + '44;">' + svg + '<span>' + escapeHtml(skill) + '</span></span>';
+    }
+
     function renderJobsList(jobs) {
       const container = document.getElementById('jobs-container');
       const savedIds = new Set(getSavedJobIds());
       const displayJobs = savedOnlyMode ? (jobs || []).filter((j) => savedIds.has(j.id)) : (jobs || []);
       if (!displayJobs || displayJobs.length === 0) {
         const msg = savedOnlyMode
-          ? 'No saved roles on this page yet. Click ☆ Save on any job card to bookmark it.'
+          ? 'No saved roles on this page yet. Click Save on any job card to bookmark it.'
           : 'No open roles matched your filters.';
         container.innerHTML = '<div style="text-align: center; padding: 36px 20px; border: 1px dashed var(--card-border); border-radius: 12px; background: rgba(15,23,42,0.45);">'
           + '<p style="color: var(--text-muted); margin-bottom: 14px;">' + escapeHtml(msg) + '</p>'
@@ -2463,40 +2655,52 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
         const isMidwest = j.isMidwest || j.usRegion === 'midwest' || (j.remoteScope && j.remoteScope.toLowerCase().includes('midwest')) || (j.location && /\b(IL|IN|WI|MN|OH|MI|MO|IA|KS|NE|ND|SD|Chicago|Indianapolis|Minneapolis|Madison|Cincinnati|Columbus|Cleveland|Detroit|Ann Arbor|Midwest)\b/i.test(j.location));
         const companyHref = safeHref(j.companyWebsite || ('https://' + (j.companyId || '').replace('comp_', '').replace(/_/g, '.')));
         const applyHref = safeHref(j.applyType === 'email' ? 'mailto:' + j.applyTarget : j.applyTarget);
-        const companyDisplay = escapeHtml(j.companyName || (j.companyId || '').replace('comp_', '').replace(/_/g, '.'));
+        const companyNameRaw = j.companyName || (j.companyId || '').replace('comp_', '').replace(/_/g, '.');
+        const companyDisplay = escapeHtml(companyNameRaw);
         const verifiedTimestamp = j.lastVerifiedAt || j.lastSeenAt || Date.now();
         const verifiedDate = new Date(verifiedTimestamp).toISOString().slice(0, 10);
         const isSaved = savedIds.has(j.id);
+        const avatarHtml = orjCompanyAvatar(companyNameRaw, j.companyWebsite || companyHref || j.applyTarget, j.companyLogoUrl, 40);
+        const atsBadgeHtml = orjAtsBadge(j.applyTarget);
+        const verifiedIcon = orjIcon('shield-check', 12, '#6ee7b7');
         return \`
           <div class="job-card \${isMidwest ? 'job-card-midwest' : ''}">
-            <div class="job-main">
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <h3>\${escapeHtml(j.title)}</h3>
-                \${getGradeBadge(j.seniorityLevel)}
-                \${getTechBadge(j.techCategory)}
-                \${getRegionBadge(j)}
+            <div class="job-main" style="flex:1;min-width:0;">
+              <div style="display:flex;align-items:flex-start;gap:12px;">
+                \${avatarHtml}
+                <div style="min-width:0;flex:1;">
+                  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <h3>\${escapeHtml(j.title)}</h3>
+                    \${getGradeBadge(j.seniorityLevel)}
+                    \${getTechBadge(j.techCategory)}
+                    \${getRegionBadge(j)}
+                  </div>
+                  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px;">
+                    <a class="job-company inline-ic" style="margin-top:0;" href="\${escapeHtml(companyHref)}" target="_blank" rel="noopener noreferrer">\${orjIcon('building', 13)}<span>\${companyDisplay}</span>\${orjIcon('arrow-up-right', 12)}</a>
+                    \${atsBadgeHtml}
+                  </div>
+                </div>
               </div>
-              <a class="job-company" href="\${escapeHtml(companyHref)}" target="_blank" rel="noopener noreferrer">🏢 \${companyDisplay} ↗</a>
               <p class="job-desc">\${escapeHtml(j.descriptionSummary || 'Direct opening from verified employer portal.')}</p>
               <div class="job-tags">
                 \${getRemoteScopeBadge(j)}
-                \${j.isAsyncFriendly ? '<span class="tag tag-async">⚡ Async-First</span>' : ''}
-                <span class="tag tag-emp">\${escapeHtml(j.employmentType || 'full-time')}</span>
+                \${j.isAsyncFriendly ? '<span class="tag tag-async inline-ic">' + orjIcon('clock', 12) + '<span>Async-First</span></span>' : ''}
+                <span class="tag tag-emp inline-ic">\${orjIcon(j.employmentType === 'contract' ? 'file-contract' : (j.employmentType === 'internship' ? 'graduation-cap' : 'briefcase'), 12)}<span>\${escapeHtml(j.employmentType || 'full-time')}</span></span>
                 \${formatSalaryBadge(j)}
-                \${(j.skills || []).map(s => \`<span class="tag">\${escapeHtml(s)}</span>\`).join('')}
-                <span class="tag tag-verified" title="Apply link last verified / last seen by the crawler">✓ Last verified \${verifiedDate}</span>
+                \${(j.skills || []).map(s => orjTechChip(s)).join('')}
+                <span class="tag tag-verified inline-ic" title="Apply link last verified / last seen by the crawler">\${verifiedIcon}<span>Verified \${verifiedDate}</span></span>
               </div>
             </div>
             <div style="display: flex; flex-direction: column; gap: 8px; align-items: flex-end;">
               <a class="apply-btn" href="\${escapeHtml(applyHref)}" target="_blank" rel="noopener noreferrer">
-                Apply via \${escapeHtml((j.applyType || 'url').toUpperCase())} ↗
+                <span>Apply via \${escapeHtml((j.applyType || 'url').toUpperCase())}</span>\${orjIcon('arrow-up-right', 14)}
               </a>
-              <button type="button" class="tailor-btn" onclick="openCvTailorModal('\${escapeHtml(j.id)}', '\${encodeURIComponent(j.title || '')}', '\${encodeURIComponent(j.companyName || j.companyId || '')}', '\${encodeURIComponent((j.skills || []).join(','))}')">
-                ✨ Tailor CV / Resume
+              <button type="button" class="tailor-btn inline-ic" onclick="openCvTailorModal('\${escapeHtml(j.id)}', '\${encodeURIComponent(j.title || '')}', '\${encodeURIComponent(j.companyName || j.companyId || '')}', '\${encodeURIComponent((j.skills || []).join(','))}')">
+                \${orjIcon('sparkles', 13)}<span>Tailor CV / Resume</span>
               </button>
               <div style="display: flex; gap: 6px;">
-                <button type="button" class="action-chip-btn \${isSaved ? 'saved' : ''}" aria-pressed="\${isSaved ? 'true' : 'false'}" onclick="toggleSaveJob('\${escapeHtml(j.id)}')">\${isSaved ? '★ Saved' : '☆ Save'}</button>
-                <button type="button" class="action-chip-btn" onclick="copyJobLink('\${escapeHtml(applyHref)}', this)">🔗 Copy</button>
+                <button type="button" class="action-chip-btn inline-ic \${isSaved ? 'saved' : ''}" aria-pressed="\${isSaved ? 'true' : 'false'}" onclick="toggleSaveJob('\${escapeHtml(j.id)}')">\${orjIcon('bookmark', 12)}<span>\${isSaved ? 'Saved' : 'Save'}</span></button>
+                <button type="button" class="action-chip-btn inline-ic" onclick="copyJobLink('\${escapeHtml(applyHref)}', this)">\${orjIcon('copy', 12)}<span>Copy</span></button>
               </div>
             </div>
           </div>
@@ -2665,24 +2869,36 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
         const deptWeightsHtml = renderDepartmentWeightsBar(c);
         const siteHref = safeHref(c.websiteUrl);
 
+        const avatarHtml = orjCompanyAvatar(c.name, c.domain || c.websiteUrl, c.logoUrl, 36);
+        const socialLinks = c.socialLinks || {};
+        const socialHtml = [
+          socialLinks.github ? '<a class="footer-link" href="' + escapeHtml(safeHref(socialLinks.github)) + '" target="_blank" rel="noopener noreferrer" aria-label="GitHub">' + orjIcon('github', 13) + '</a>' : '',
+          socialLinks.linkedin ? '<a class="footer-link" href="' + escapeHtml(safeHref(socialLinks.linkedin)) + '" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn">' + orjIcon('linkedin', 13) + '</a>' : '',
+          socialLinks.twitter ? '<a class="footer-link" href="' + escapeHtml(safeHref(socialLinks.twitter)) + '" target="_blank" rel="noopener noreferrer" aria-label="X">' + orjIcon('twitter', 13) + '</a>' : '',
+        ].filter(Boolean).join('');
+
         return \`
         <div class="company-card \${isMidwestComp ? 'company-card-midwest' : ''}">
-          <div class="company-header">
-            <a class="company-name" href="\${escapeHtml(siteHref)}" target="_blank" rel="noopener noreferrer">\${escapeHtml(c.name)} ↗</a>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              \${c.companyTier === 'tier_1' ? '<span class="company-badge" style="background: rgba(245, 158, 11, 0.2); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.3);">⭐ Tier 1</span>' : ''}
-              <span class="company-badge">\${escapeHtml(c.headcountEstimate || '1-20')} team</span>
+          <div class="company-header" style="align-items:center;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              \${avatarHtml}
+              <a class="company-name inline-ic" href="\${escapeHtml(siteHref)}" target="_blank" rel="noopener noreferrer"><span>\${escapeHtml(c.name)}</span>\${orjIcon('external-link', 12)}</a>
+            </div>
+            <div style="display: flex; gap: 6px; align-items: center; flex-shrink:0;">
+              \${c.companyTier === 'tier_1' ? '<span class="company-badge inline-ic" style="background: rgba(245, 158, 11, 0.2); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.3);">' + orjIcon('flame', 11) + '<span>Tier 1</span></span>' : ''}
+              <span class="company-badge inline-ic">\${orjIcon('users', 11)}<span>\${escapeHtml(c.headcountEstimate || '1-20')} team</span></span>
             </div>
           </div>
           <p class="company-desc">\${escapeHtml(c.description || c.tagline || 'Independent tech company.')}</p>
           <div class="job-tags">
             \${fundingBadge}
             \${getCompanyRegionBadge(c)}
-            \${(c.techStack || []).slice(0, 4).map(s => \`<span class="tag">\${escapeHtml(s)}</span>\`).join('')}
+            \${(c.techStack || []).slice(0, 5).map(s => orjTechChip(s)).join('')}
           </div>
           \${deptWeightsHtml}
-          <div style="font-size: 11px; color: var(--text-muted); margin-top: auto; padding-top: 6px;">
-            \${c.contactEmail ? '📧 ' + escapeHtml(c.contactEmail) : ''} \${c.locationHint ? '• 🌐 ' + escapeHtml(c.locationHint) : ''}
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: auto; padding-top: 8px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span class="inline-ic">\${c.locationHint ? orjIcon('map-pin', 12) + '<span>' + escapeHtml(c.locationHint) + '</span>' : (c.domain ? orjIcon('globe', 12) + '<span>' + escapeHtml(c.domain) + '</span>' : '')}</span>
+            <span style="display:inline-flex;gap:8px;align-items:center;">\${socialHtml}</span>
           </div>
         </div>
       \`;
@@ -2720,25 +2936,25 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
 
     function getGradeBadge(grade) {
       switch(grade) {
-        case 'founding': return '<span class="tag tag-grade-founding">🚀 Founding</span>';
-        case 'lead': return '<span class="tag tag-grade-lead">👑 Lead / Staff</span>';
-        case 'senior': return '<span class="tag tag-grade-senior">💎 Senior</span>';
-        case 'mid': return '<span class="tag tag-grade-mid">⚡ Mid-Level</span>';
-        case 'junior': return '<span class="tag tag-grade-junior">🌱 Junior</span>';
-        case 'new_grad': return '<span class="tag tag-grade-newgrad">🎓 New Grad</span>';
-        case 'intern': return '<span class="tag tag-grade-junior">🐣 Intern</span>';
-        default: return '<span class="tag tag-grade-mid">⚡ Mid-Level</span>';
+        case 'founding': return '<span class="tag tag-grade-founding inline-ic">' + orjIcon('flame', 11) + '<span>Founding</span></span>';
+        case 'lead': return '<span class="tag tag-grade-lead inline-ic">' + orjIcon('shield-check', 11) + '<span>Lead / Staff</span></span>';
+        case 'senior': return '<span class="tag tag-grade-senior inline-ic">' + orjIcon('sparkles', 11) + '<span>Senior</span></span>';
+        case 'mid': return '<span class="tag tag-grade-mid inline-ic">' + orjIcon('zap', 11) + '<span>Mid-Level</span></span>';
+        case 'junior': return '<span class="tag tag-grade-junior inline-ic">' + orjIcon('code', 11) + '<span>Junior</span></span>';
+        case 'new_grad': return '<span class="tag tag-grade-newgrad inline-ic">' + orjIcon('graduation-cap', 11) + '<span>New Grad</span></span>';
+        case 'intern': return '<span class="tag tag-grade-junior inline-ic">' + orjIcon('graduation-cap', 11) + '<span>Intern</span></span>';
+        default: return '<span class="tag tag-grade-mid inline-ic">' + orjIcon('zap', 11) + '<span>Mid-Level</span></span>';
       }
     }
 
     function getTechBadge(cat) {
       switch(cat) {
-        case 'ai_ml': return '<span class="tag tag-cat">🤖 AI & LLM</span>';
-        case 'backend_systems': return '<span class="tag tag-cat">⚙️ Backend & Systems</span>';
-        case 'frontend_ui': return '<span class="tag tag-cat">🎨 Frontend & UI</span>';
-        case 'devops_cloud': return '<span class="tag tag-cat">☁️ Cloud & DevOps</span>';
-        case 'product_design': return '<span class="tag tag-cat">📐 Product Design</span>';
-        default: return '<span class="tag tag-cat">💻 Full-Stack</span>';
+        case 'ai_ml': return '<span class="tag tag-cat inline-ic">' + orjIcon('sparkles', 11) + '<span>AI &amp; LLM</span></span>';
+        case 'backend_systems': return '<span class="tag tag-cat inline-ic">' + orjIcon('server', 11) + '<span>Backend &amp; Systems</span></span>';
+        case 'frontend_ui': return '<span class="tag tag-cat inline-ic">' + orjIcon('layout', 11) + '<span>Frontend &amp; UI</span></span>';
+        case 'devops_cloud': return '<span class="tag tag-cat inline-ic">' + orjIcon('cloud', 11) + '<span>Cloud &amp; DevOps</span></span>';
+        case 'product_design': return '<span class="tag tag-cat inline-ic">' + orjIcon('palette', 11) + '<span>Product Design</span></span>';
+        default: return '<span class="tag tag-cat inline-ic">' + orjIcon('layers', 11) + '<span>Full-Stack</span></span>';
       }
     }
 
@@ -4361,18 +4577,37 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       if (!document.hidden) fetchStats();
     }, 30000);
   </script>
-    <footer aria-label="Open data and community links" style="margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--card-border); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; font-size: 13px; color: var(--text-muted);">
-      <div>
+    <section class="ecosystem-strip" aria-label="Open-data ecosystem and powered-by projects">
+      <div class="ecosystem-head">
+        <div class="inline-ic" style="gap:10px;">
+          <span class="stat-icon-badge" style="color:#c4b5fd;background:rgba(168,85,247,0.14);border-color:rgba(168,85,247,0.3);">${renderUiIcon("git-branch", { size: 15 })}</span>
+          <div>
+            <strong style="font-size:14px;color:#fff;">Ecosystem &amp; Open-Data Source Projects</strong>
+            <div style="font-size:12px;color:var(--text-muted);">Structured project logos, ATS badges &amp; permissive CC0/MIT sources served as open JSON data.</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a href="/api/brand-icons" class="agent-link" style="min-height:34px;padding:6px 10px;font-size:12px;">${renderUiIcon("sparkles", { size: 13 })}<span>Icons JSON API</span></a>
+          <a href="/api/public-data/manifest" class="agent-link" style="min-height:34px;padding:6px 10px;font-size:12px;">${renderUiIcon("database", { size: 13 })}<span>Data Manifest</span></a>
+        </div>
+      </div>
+      <div class="project-strip">${renderProjectStripHtml({ includeStack: true, includeSources: true })}</div>
+    </section>
+
+    <footer aria-label="Open data and community links" style="margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--card-border); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; font-size: 13px; color: var(--text-muted);">
+      <div class="inline-ic" style="gap:8px;">
+        ${renderProjectLogo("offradarjob", { size: 16 })}
         <strong style="color: var(--text);">OffRadarJob Open Data</strong> &mdash; Direct-hire micro-company and remote job directory.
       </div>
       <nav aria-label="Footer navigation" style="display: flex; flex-wrap: wrap; gap: 14px; align-items: center;">
-        <a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml" target="_blank" rel="noopener noreferrer" style="color: #7dd3fc; text-decoration: none;">Submit a Job</a>
-        <a href="/lists" style="color: #7dd3fc; text-decoration: none;">Curated Lists</a>
-        <a href="/api/public-data/manifest" style="color: #7dd3fc; text-decoration: none;">Open Data</a>
-        <a href="https://github.com/AIKitLLC/OffRadarJob/tree/main/data/published" target="_blank" rel="noopener noreferrer" style="color: #7dd3fc; text-decoration: none;">GitHub Dataset</a>
-        <a href="/agents.html" style="color: #7dd3fc; text-decoration: none;">AI Agents / MCP</a>
-        <a href="/openapi.json" style="color: #7dd3fc; text-decoration: none;">OpenAPI</a>
-        <a href="/llms.txt" style="color: #7dd3fc; text-decoration: none;">llms.txt</a>
+        <a class="footer-link" href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml" target="_blank" rel="noopener noreferrer">${renderUiIcon("plus", { size: 13 })}<span>Submit a Job</span></a>
+        <a class="footer-link" href="/lists">${renderUiIcon("layers", { size: 13 })}<span>Curated Lists</span></a>
+        <a class="footer-link" href="/api/public-data/manifest">${renderUiIcon("database", { size: 13 })}<span>Open Data</span></a>
+        <a class="footer-link" href="/api/brand-icons">${renderUiIcon("sparkles", { size: 13 })}<span>Icons API</span></a>
+        <a class="footer-link" href="https://github.com/AIKitLLC/OffRadarJob/tree/main/data/published" target="_blank" rel="noopener noreferrer">${renderUiIcon("github", { size: 13 })}<span>GitHub Dataset</span></a>
+        <a class="footer-link" href="/agents.html">${renderUiIcon("terminal", { size: 13 })}<span>AI Agents / MCP</span></a>
+        <a class="footer-link" href="/openapi.json">${renderUiIcon("code", { size: 13 })}<span>OpenAPI</span></a>
+        <a class="footer-link" href="/llms.txt">${renderUiIcon("book-open", { size: 13 })}<span>llms.txt</span></a>
       </nav>
     </footer>
     </main>

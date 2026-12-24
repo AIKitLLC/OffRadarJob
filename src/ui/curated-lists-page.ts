@@ -4,6 +4,14 @@ import type {
   CuratedListSummary,
 } from "../community/curated-lists.js";
 import { SUBMIT_JOB_URL } from "../community/list-feed.js";
+import {
+  getCuratedListIconKey,
+  renderAtsBadgeHtml,
+  renderCompanyAvatarHtml,
+  renderProjectLogo,
+  renderTechBadgeHtml,
+  renderUiIcon,
+} from "./brand-icons.js";
 
 /** Strictly escapes HTML text and attribute values: & < > " ' */
 export function escapeHtml(value: string): string {
@@ -158,6 +166,77 @@ const SHARED_STYLES = `
     gap: 12px;
   }
   .card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .card-title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .icon-badge {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: var(--accent-bg);
+    border: 1px solid var(--accent-border);
+    color: var(--accent);
+  }
+  .brand-mark {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.15);
+    flex-shrink: 0;
+  }
+  .co-avatar {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .co-avatar img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: #ffffff;
+  }
+  .ats-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    font-size: 0.76rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .skill-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .inline-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .reason-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
   .count-badge {
     display: inline-flex;
     align-items: center;
@@ -293,19 +372,23 @@ export function renderCuratedListsIndexHtml(
       const tagsHtml = summary.tags
         .map((tag) => `<span class="tag">${escapeHtml(humanizeToken(tag))}</span>`)
         .join("");
+      const iconKey = getCuratedListIconKey(summary.slug);
 
       return `<article class="card">
         <div class="card-header">
-          <h2><a href="${escapeHtml(detailHref)}">${escapeHtml(summary.title)}</a></h2>
+          <div class="card-title-row">
+            <span class="icon-badge">${renderUiIcon(iconKey, { size: 16 })}</span>
+            <h2><a href="${escapeHtml(detailHref)}">${escapeHtml(summary.title)}</a></h2>
+          </div>
           <span class="count-badge">${escapeHtml(`${summary.count} ${summary.count === 1 ? "role" : "roles"}`)}</span>
         </div>
         <p class="job-summary">${escapeHtml(summary.description)}</p>
         <p class="meta-note"><strong>Criteria:</strong> ${escapeHtml(summary.criteriaSummary)}</p>
         <div class="tag-row">${tagsHtml}</div>
         <div class="nav-group" style="margin-top: auto;">
-          <a class="btn" href="${escapeHtml(detailHref)}">Browse List</a>
-          <a class="btn btn-subtle" href="${escapeHtml(feedHref)}">RSS Feed</a>
-          <a class="btn btn-subtle" href="${escapeHtml(jsonHref)}">JSON</a>
+          <a class="btn" href="${escapeHtml(detailHref)}">${renderUiIcon("arrow-up-right", { size: 14 })}<span>Browse List</span></a>
+          <a class="btn btn-subtle" href="${escapeHtml(feedHref)}">${renderUiIcon("rss", { size: 13 })}<span>RSS Feed</span></a>
+          <a class="btn btn-subtle" href="${escapeHtml(jsonHref)}">${renderUiIcon("code", { size: 13 })}<span>JSON</span></a>
         </div>
       </article>`;
     })
@@ -347,12 +430,13 @@ ${rssAlternates}
   <div class="container">
     <header class="site-header">
       <nav aria-label="Primary navigation" class="nav-group">
-        <a class="btn btn-subtle" href="/">OffRadarJob Board</a>
-        <a class="btn" href="/lists" aria-current="page">Curated Lists</a>
-        <a class="btn btn-subtle" href="/api/lists">JSON Index</a>
-        <a class="btn btn-subtle" href="/agents.html">AI Agents / MCP</a>
+        <a class="btn btn-subtle" href="/">${renderProjectLogo("offradarjob", { size: 16 })}<span>OffRadarJob Board</span></a>
+        <a class="btn" href="/lists" aria-current="page">${renderUiIcon("layers", { size: 14 })}<span>Curated Lists</span></a>
+        <a class="btn btn-subtle" href="/api/lists">${renderUiIcon("code", { size: 14 })}<span>JSON Index</span></a>
+        <a class="btn btn-subtle" href="/api/brand-icons">${renderUiIcon("sparkles", { size: 14 })}<span>Icons API</span></a>
+        <a class="btn btn-subtle" href="/agents.html">${renderUiIcon("terminal", { size: 14 })}<span>AI Agents / MCP</span></a>
       </nav>
-      <a class="btn btn-primary" href="${escapeHtml(SUBMIT_JOB_URL)}" target="_blank" rel="noopener noreferrer">Submit a Job</a>
+      <a class="btn btn-primary" href="${escapeHtml(SUBMIT_JOB_URL)}" target="_blank" rel="noopener noreferrer">${renderUiIcon("plus", { size: 14 })}<span>Submit a Job</span></a>
     </header>
     <main id="main-content">
       <h1>Curated Public Job Lists</h1>
@@ -445,7 +529,7 @@ export function renderCuratedListDetailHtml(
                 : "";
 
               const reasonsHtml = item.reasons
-                .map((reason) => `<li>${escapeHtml(reason)}</li>`)
+                .map((reason) => `<li class="reason-item">${renderUiIcon("shield-check", { size: 13, color: "#6ee7b7" })}<span>${escapeHtml(reason)}</span></li>`)
                 .join("");
 
               const tagsHtml = tags
@@ -455,20 +539,42 @@ export function renderCuratedListDetailHtml(
                 })
                 .join("");
 
+              const atsBadge = renderAtsBadgeHtml(item.applyTarget);
+              const avatarHtml = renderCompanyAvatarHtml(
+                item.companyName || "Employer",
+                item.companyWebsite ?? item.applyTarget,
+                null,
+                40
+              );
+
+              const skillChipsHtml = (item.skills ?? [])
+                .slice(0, 6)
+                .map((skill) => renderTechBadgeHtml(skill, escapeHtml))
+                .join("");
+
               const ctaHtml = applyHref
-                ? `<a class="btn btn-primary" href="${escapeHtml(applyHref)}" target="_blank" rel="noopener noreferrer">Apply Direct</a>`
+                ? `<a class="btn btn-primary" href="${escapeHtml(applyHref)}" target="_blank" rel="noopener noreferrer"><span>Apply Direct</span>${renderUiIcon("arrow-up-right", { size: 14 })}</a>`
                 : companyHref
-                  ? `<a class="btn" href="${escapeHtml(companyHref)}" target="_blank" rel="noopener noreferrer">Visit Company</a>`
+                  ? `<a class="btn" href="${escapeHtml(companyHref)}" target="_blank" rel="noopener noreferrer"><span>Visit Company</span>${renderUiIcon("external-link", { size: 14 })}</a>`
                   : `<span class="meta-note">Direct email on job board</span>`;
 
               return `<li class="job-card">
                 <div class="job-body">
-                  <h3>${escapeHtml(item.title)}</h3>
-                  <div>${companyBlock}${item.location ? ` <span class="meta-note">&middot; ${escapeHtml(item.location)}</span>` : ""}</div>
+                  <div class="card-title-row" style="align-items:flex-start;">
+                    ${avatarHtml}
+                    <div style="min-width:0;">
+                      <h3>${escapeHtml(item.title)}</h3>
+                      <div class="inline-meta" style="flex-wrap:wrap;gap:8px;">
+                        ${companyBlock}
+                        ${item.location ? `<span class="meta-note inline-meta">${renderUiIcon("map-pin", { size: 12 })}<span>${escapeHtml(item.location)}</span></span>` : ""}
+                        ${atsBadge}
+                      </div>
+                    </div>
+                  </div>
                   ${item.summary ? `<p class="job-summary">${escapeHtml(item.summary)}</p>` : ""}
-                  <div class="tag-row">${tagsHtml}</div>
-                  ${reasonsHtml ? `<ul class="reasons-list" aria-label="Why this role is included">${reasonsHtml}</ul>` : ""}
-                  <p class="meta-note">Quality score: ${escapeHtml(`${item.qualityScore}/100`)} &middot; Verified: ${escapeHtml(item.verifiedAt)}</p>
+                  <div class="tag-row">${tagsHtml}${skillChipsHtml}</div>
+                  ${reasonsHtml ? `<ul class="reasons-list" style="list-style:none;padding-left:0;" aria-label="Why this role is included">${reasonsHtml}</ul>` : ""}
+                  <p class="meta-note inline-meta">${renderUiIcon("shield-check", { size: 12, color: "#6ee7b7" })}<span>Quality score: ${escapeHtml(`${item.qualityScore}/100`)} &middot; Verified: ${escapeHtml(item.verifiedAt)}</span></p>
                 </div>
                 <div>${ctaHtml}</div>
               </li>`;
@@ -505,15 +611,18 @@ export function renderCuratedListDetailHtml(
   <div class="container">
     <header class="site-header">
       <nav aria-label="Primary navigation" class="nav-group">
-        <a class="btn btn-subtle" href="/">OffRadarJob Board</a>
-        <a class="btn" href="/lists">All Curated Lists</a>
-        <a class="btn btn-subtle" href="${escapeHtml(feedUrl)}">RSS Feed</a>
-        <a class="btn btn-subtle" href="${escapeHtml(apiUrl)}">JSON API</a>
+        <a class="btn btn-subtle" href="/">${renderProjectLogo("offradarjob", { size: 16 })}<span>OffRadarJob Board</span></a>
+        <a class="btn" href="/lists">${renderUiIcon("layers", { size: 14 })}<span>All Curated Lists</span></a>
+        <a class="btn btn-subtle" href="${escapeHtml(feedUrl)}">${renderUiIcon("rss", { size: 14 })}<span>RSS Feed</span></a>
+        <a class="btn btn-subtle" href="${escapeHtml(apiUrl)}">${renderUiIcon("code", { size: 14 })}<span>JSON API</span></a>
       </nav>
-      <a class="btn btn-primary" href="${escapeHtml(SUBMIT_JOB_URL)}" target="_blank" rel="noopener noreferrer">Submit a Job</a>
+      <a class="btn btn-primary" href="${escapeHtml(SUBMIT_JOB_URL)}" target="_blank" rel="noopener noreferrer">${renderUiIcon("plus", { size: 14 })}<span>Submit a Job</span></a>
     </header>
     <main id="main-content">
-      <h1>${escapeHtml(list.title)}</h1>
+      <div class="card-title-row" style="margin-bottom:8px;">
+        <span class="brand-mark">${renderUiIcon(getCuratedListIconKey(list.slug), { size: 20, color: "#7dd3fc" })}</span>
+        <h1 style="margin:0;">${escapeHtml(list.title)}</h1>
+      </div>
       <p class="lead">${escapeHtml(list.description)}</p>
       <div class="nav-group">
         <span class="count-badge">${escapeHtml(`${list.totalItems} open ${list.totalItems === 1 ? "role" : "roles"}`)}</span>
