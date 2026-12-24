@@ -28,9 +28,7 @@ function decodePathSegment(raw: string): string | null {
 
 function buildListLinkHeader(slug?: CuratedListSlug): string {
   const base = buildDiscoveryLinkHeader();
-  if (!slug) {
-    return `${base}, </api/lists>; rel="alternate"; type="application/json"`;
-  }
+  if (!slug) return base;
   return [
     base,
     `</lists/${slug}/feed.xml>; rel="alternate"; type="application/rss+xml"`,

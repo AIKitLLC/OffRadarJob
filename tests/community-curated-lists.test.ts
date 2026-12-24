@@ -502,6 +502,7 @@ describe("Curated Lists HTTP routes, sitemap, AX discovery & dashboard invariant
     expect(indexRes.headers.get("Content-Type")).toContain("text/html");
     expect(indexRes.headers.get("Cache-Control")).toBe("public, max-age=300");
     expect(indexRes.headers.get("Link")).toContain('/api/lists');
+    expect(indexRes.headers.get("Link")?.match(/<\/api\/lists>/g)).toHaveLength(1);
     const indexHtml = await indexRes.text();
     expect(indexHtml).toContain("Midwest Tech Gems");
     expect(indexHtml).not.toContain("/admin");
