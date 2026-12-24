@@ -44,6 +44,35 @@ const TRACKING_PARAM_RE =
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 const TOMBSTONE_RE =
   /\b(job (?:is )?no longer available|position (?:has been )?filled|no longer accepting applications|this job has expired|role has been closed|posting not found|page not found|404 not found|sorry,\s*this job|job posting is closed)\b/i;
+const TITLE_TOMBSTONE_RE =
+  /\b(404|page not found|job not found|not found|error|expired|closed|no longer available)\b/i;
+const BLOCKED_EXTRA_HOSTS = ["jobpostingtoday.com", "curriculo.me"] as const;
+const NON_JOB_PATH_RE =
+  /\/(side-projects|test[a-z0-9_-]*|blog|press|about|news)(?:\/|$)/i;
+const REDIRECT_ERROR_QUERY_RE = /[?&]error=true(?:&|$)/i;
+
+const TECH_ENG_TITLE_RE =
+  /\b(software|systems?|backend|back-end|frontend|front-end|full[\s-]?stack|machine learning|ml|ai|data|devops|sre|site reliability|infrastructure|infra|platform|cloud|embedded|security|qa|quality assurance|test|mobile|ios|android|firmware|research|mlops|distributed|database|kernel|compiler|robotics|perception|network|automation|release|build)\b.*\b(engineer|developer|architect|sdet|intern(?:ship)?)\b|\b(software|systems?|backend|back-end|frontend|front-end|full[\s-]?stack|ml|ai|data|devops|sre|infrastructure|platform|cloud|embedded|security|qa|mobile|ios|android|firmware|research)\s+engineer\b/i;
+const NON_TECH_TITLE_REJECT_RE =
+  /\b(restaurant|retail|sales|account executive|regional sales|paralegal|legal|events?|accounting|accountant|operations supervisor|area manager|account manager|brand designer|graphic designer|paid growth|marketing|recruiter|talent|customer support|customer success|chef|barista|cashier|warehouse|driver|nurse|clinician)\b/i;
+
+const WORLDWIDE_LOCATION_RE =
+  /^(?:remote|worldwide|anywhere|global)(?:\s*[-–—(/].*)?$/i;
+const WORLDWIDE_RESTRICTED_RE =
+  /\b(San Francisco|New York|NYC|Seattle|Austin|Boston|Los Angeles|McLean|London|Berlin|Paris|Toronto|Vancouver|US\s*only|United States only|North America only)\b|Remote\s*\(\s*(?:US|USA|[A-Z]{2}|[^)]*,\s*[A-Z]{2})\s*\)/i;
+
+const MIDWEST_CITY_STATE_RE =
+  /\b(Chicago|Illinois|Columbus|Cleveland|Cincinnati|Ohio|Detroit|Ann Arbor|Grand Rapids|Michigan|Minneapolis|Saint Paul|St\.?\s*Paul|Minnesota|Madison|Milwaukee|Wisconsin|Indianapolis|Indiana|St\.?\s*Louis|Saint Louis|Kansas City|Missouri|Des Moines|Iowa|Wichita|Overland Park|Kansas|Omaha|Lincoln|Nebraska|Fargo|North Dakota|Sioux Falls|South Dakota)\b/i;
+// Case-sensitive 2-letter US state codes so lowercase English "in" never false-matches Indiana.
+const MIDWEST_STATE_CODE_RE = /\b(?:IL|OH|MI|MN|WI|IN|MO|IA|KS|NE|ND|SD)\b/;
+const NON_MIDWEST_HUB_RE =
+  /\b(San Francisco|California|New York|Seattle|Austin|Boston|Los Angeles|London|United Kingdom|Paris|Berlin|Toronto|Vancouver|Tokyo|Singapore|Bangalore|Bengaluru|Dublin|Sydney|Denver|Miami|Atlanta|San Diego|San Jose|Palo Alto|Mountain View|Menlo Park|Brooklyn)\b/i;
+const NON_MIDWEST_STATE_CODE_RE = /\b(?:CA|NY|WA|TX|MA|UK|GB)\b/;
+
+const NEW_GRAD_TITLE_RE =
+  /\b(new grad|entry[\s-]?level|early[\s-]?career|junior|jr\.?|intern(?:ship)?|graduate|associate\s+(?:software|engineer|developer|data|ml|ai|qa|security))\b/i;
+const SENIOR_OR_MGMT_TITLE_RE =
+  /\b(senior|sr\.?|staff|principal|lead|director|vp|vice president|manager|head of)\b/i;
 
 export interface QualityScoreboard {
   pullDate: string;
@@ -94,6 +123,7 @@ export interface LiveVerificationResult {
   reason: string;
   checkedAtUtc: string;
   redirects: number;
+  pageTitle?: string | null;
 }
 
 export interface DistributionDraft {
@@ -232,6 +262,23 @@ function hasEmailProtection(url: string): boolean {
   return url.toLowerCase().includes("/cdn-cgi/l/email-protection");
 }
 
+function isBlockedExtraHostOrPath(rawUrl: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return true;
+  }
+  const host = normalizeDomain(parsed.hostname);
+  if (BLOCKED_EXTRA_HOSTS.some((b) => host === b || host.endsWith(`.${b}`))) {
+    return true;
+  }
+  if (NON_JOB_PATH_RE.test(parsed.pathname)) {
+    return true;
+  }
+  return false;
+}
+
 function isSafeDirectApplyUrl(rawUrl: string): boolean {
   if (!rawUrl || hasEmailProtection(rawUrl)) return false;
   let parsed: URL;
@@ -244,6 +291,42 @@ function isSafeDirectApplyUrl(rawUrl: string): boolean {
   if (isIgnoredSourceDomain(parsed.hostname)) return false;
   const check = validateApplyUrl(rawUrl);
   return check.ok;
+}
+
+/** Returns true only for software/engineering/technical roles, rejecting non-tech noise. */
+export function isTechEngineeringTitle(title: string): boolean {
+  const t = title.trim();
+  if (!t || NON_TECH_TITLE_REJECT_RE.test(t)) return false;
+  return TECH_ENG_TITLE_RE.test(t);
+}
+
+/** Strict worldwide-remote engineering predicate (ignores noisy US city/state restrictions). */
+export function isStrictWorldwideRemoteRole(role: CleanRoleCandidate): boolean {
+  if (role.remoteScope !== "worldwide" || !role.isRemote) return false;
+  if (!isTechEngineeringTitle(role.title)) return false;
+  const loc = (role.location ?? "").trim();
+  if (!WORLDWIDE_LOCATION_RE.test(loc)) return false;
+  if (WORLDWIDE_RESTRICTED_RE.test(loc)) return false;
+  return true;
+}
+
+/** Strict US-Midwest engineering predicate requiring explicit Midwest location text. */
+export function isStrictMidwestTechRole(role: CleanRoleCandidate): boolean {
+  if (!isTechEngineeringTitle(role.title)) return false;
+  const loc = (role.location ?? "").trim();
+  if (!loc) return false;
+  const hasMidwest = MIDWEST_CITY_STATE_RE.test(loc) || MIDWEST_STATE_CODE_RE.test(loc);
+  if (!hasMidwest) return false;
+  if (NON_MIDWEST_HUB_RE.test(loc) || NON_MIDWEST_STATE_CODE_RE.test(loc)) return false;
+  return true;
+}
+
+/** Strict new-grad/early-career engineering predicate (ignores noisy DB seniority tags). */
+export function isStrictNewGradTechRole(role: CleanRoleCandidate): boolean {
+  if (!isTechEngineeringTitle(role.title)) return false;
+  const t = role.title.trim();
+  if (SENIOR_OR_MGMT_TITLE_RE.test(t)) return false;
+  return NEW_GRAD_TITLE_RE.test(t);
 }
 
 function stripEmailsAndHtml(raw: string | null | undefined): string | null {
@@ -388,6 +471,8 @@ export interface SelectCleanRolesOptions {
   maxPerCompany?: number | undefined;
   limit?: number | undefined;
   predicate?: ((role: CleanRoleCandidate) => boolean) | undefined;
+  excludeJobIds?: ReadonlySet<string> | undefined;
+  excludeCompanyIds?: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -420,9 +505,11 @@ export function selectCleanOpenRoles(
 
   for (const job of sorted) {
     if (job.status !== "open") continue;
+    if (opts.excludeJobIds?.has(job.id)) continue;
+    if (opts.excludeCompanyIds?.has(job.companyId)) continue;
     if (isDeadLinkStatus(job.linkStatus)) continue;
     const rawApply = (job.applyTarget ?? "").trim();
-    if (!isSafeDirectApplyUrl(rawApply)) continue;
+    if (!isSafeDirectApplyUrl(rawApply) || isBlockedExtraHostOrPath(rawApply)) continue;
     const reason = nonJobReason({
       title: job.title,
       department: job.department ?? null,
@@ -556,7 +643,21 @@ export async function verifyApplyUrlsLive(
             };
             break;
           }
-          currentUrl = new URL(location, currentUrl).toString();
+          const nextUrl = new URL(location, currentUrl).toString();
+          if (REDIRECT_ERROR_QUERY_RE.test(nextUrl)) {
+            finalResult = {
+              jobId: candidate.id,
+              applyTarget: candidate.applyTarget,
+              finalUrl: nextUrl,
+              ok: false,
+              httpStatus: res.status,
+              reason: "redirect_error_page",
+              checkedAtUtc,
+              redirects: redirects + 1,
+            };
+            break;
+          }
+          currentUrl = nextUrl;
           redirects += 1;
           continue;
         }
@@ -576,6 +677,25 @@ export async function verifyApplyUrlsLive(
         }
 
         const rawBody = (await res.text()).slice(0, maxBodyBytes);
+        const titleMatch = rawBody.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const pageTitle = titleMatch?.[1]
+          ? titleMatch[1].replace(/\s+/g, " ").trim().slice(0, 140)
+          : null;
+        if (pageTitle && TITLE_TOMBSTONE_RE.test(pageTitle)) {
+          finalResult = {
+            jobId: candidate.id,
+            applyTarget: candidate.applyTarget,
+            finalUrl: currentUrl,
+            ok: false,
+            httpStatus: 200,
+            reason: "closed_tombstone_detected",
+            checkedAtUtc,
+            redirects,
+            pageTitle,
+          };
+          break;
+        }
+
         const textOnly = rawBody.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]*>/g, " ");
         if (textOnly.trim().length < 40) {
           finalResult = {
@@ -587,6 +707,7 @@ export async function verifyApplyUrlsLive(
             reason: "empty_body",
             checkedAtUtc,
             redirects,
+            pageTitle,
           };
           break;
         }
@@ -601,6 +722,7 @@ export async function verifyApplyUrlsLive(
             reason: "closed_tombstone_detected",
             checkedAtUtc,
             redirects,
+            pageTitle,
           };
           break;
         }
@@ -614,6 +736,7 @@ export async function verifyApplyUrlsLive(
           reason: "verified_open_200",
           checkedAtUtc,
           redirects,
+          pageTitle,
         };
       } catch (err) {
         const msg = err instanceof Error ? err.name || err.message : "fetch_error";

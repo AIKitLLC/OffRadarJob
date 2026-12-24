@@ -7,6 +7,9 @@ import {
   computeQualityScoreboard,
   computeWeightedScore,
   generateDistributionBatch,
+  isStrictMidwestTechRole,
+  isStrictNewGradTechRole,
+  isStrictWorldwideRemoteRole,
   selectCleanOpenRoles,
   verifyApplyUrlsLive,
 } from "../src/marketing/distribution-engine.js";
@@ -109,6 +112,12 @@ describe("Marketing distribution engine (CLEAN OPEN ROLE v1)", () => {
       if (url.includes("evil-redir")) {
         return new Response("", { status: 302, headers: { location: "http://127.0.0.1/internal" } });
       }
+      if (url.includes("flexport-closed")) {
+        return new Response("", { status: 302, headers: { location: "/flexport?error=true" } });
+      }
+      if (url.includes("title-404")) {
+        return new Response("<html><head><title>404 - Page Not Found</title></head><body><p>Welcome to our careers portal with lots of descriptive text here.</p></body></html>", { status: 200 });
+      }
       return new Response("Not Found", { status: 404 });
     };
 
@@ -118,6 +127,8 @@ describe("Marketing distribution engine (CLEAN OPEN ROLE v1)", () => {
         { id: "dead", applyTarget: "https://jobs.greenhouse.io/acme/jobs/missing-404" },
         { id: "closed", applyTarget: "https://jobs.greenhouse.io/acme/jobs/tombstone" },
         { id: "ssrf", applyTarget: "https://jobs.greenhouse.io/acme/jobs/evil-redir" },
+        { id: "redir_err", applyTarget: "https://job-boards.greenhouse.io/flexport/jobs/flexport-closed" },
+        { id: "title_404", applyTarget: "https://jobs.greenhouse.io/acme/jobs/title-404" },
       ],
       { fetchImpl: fakeFetch, nowMs }
     );
@@ -126,6 +137,52 @@ describe("Marketing distribution engine (CLEAN OPEN ROLE v1)", () => {
     expect(results.find((r) => r.jobId === "dead")).toMatchObject({ ok: false, httpStatus: 404 });
     expect(results.find((r) => r.jobId === "closed")).toMatchObject({ ok: false, reason: "closed_tombstone_detected" });
     expect(results.find((r) => r.jobId === "ssrf")).toMatchObject({ ok: false, reason: "blocked_ssrf_or_policy" });
+    expect(results.find((r) => r.jobId === "redir_err")).toMatchObject({ ok: false, reason: "redirect_error_page" });
+    expect(results.find((r) => r.jobId === "title_404")).toMatchObject({ ok: false, reason: "closed_tombstone_detected" });
+  });
+
+  it("enforces strict Midwest, Worldwide, New Grad predicates, blocks aggregators/test slugs, and deduplicates across drafts", () => {
+    const jobs: Job[] = [
+      // Midwest noise (mis-tagged usRegion=midwest)
+      makeJob({ id: "mw_sf", companyId: "c1", location: "San Francisco, CA", usRegion: "midwest", isMidwest: true, isRemote: false, remoteScope: "onsite", title: "Software Engineer" }),
+      makeJob({ id: "mw_uk", companyId: "c2", location: "London, UK", usRegion: "midwest", isMidwest: true, isRemote: false, remoteScope: "onsite", title: "Backend Engineer" }),
+      makeJob({ id: "mw_rest", companyId: "c3", location: "Ann Arbor, MI", usRegion: "midwest", isMidwest: true, isRemote: false, remoteScope: "onsite", title: "Restaurant General Manager" }),
+      makeJob({ id: "mw_sales", companyId: "c4", location: "Chicago, IL", usRegion: "midwest", isMidwest: true, isRemote: false, remoteScope: "onsite", title: "Regional Sales Director" }),
+      makeJob({ id: "mw_in_word", companyId: "c5", location: "Remote in Spain", usRegion: "midwest", isMidwest: true, isRemote: true, remoteScope: "emea", title: "Platform Engineer" }),
+      // Valid Midwest tech roles
+      makeJob({ id: "mw_ok_1", companyId: "c6", location: "Chicago, IL", usRegion: "midwest", isMidwest: true, isRemote: false, remoteScope: "onsite", title: "Software Engineer, Backend" }),
+      makeJob({ id: "mw_ok_2", companyId: "c7", location: "Columbus, OH", usRegion: "other", isMidwest: false, isRemote: false, remoteScope: "onsite", title: "Embedded Systems Engineer" }),
+      // Worldwide noise & blocked hosts/paths
+      makeJob({ id: "ww_sf", companyId: "c8", location: "San Francisco, CA", isRemote: true, remoteScope: "worldwide", title: "Infrastructure Engineer" }),
+      makeJob({ id: "ww_va", companyId: "c9", location: "Remote (McLean, VA)", isRemote: true, remoteScope: "worldwide", title: "Senior Software Engineer" }),
+      makeJob({ id: "ww_agg", companyId: "c10", location: "Remote", isRemote: true, remoteScope: "worldwide", title: "Senior Software Engineer", applyTarget: "https://www.jobpostingtoday.com/application/26511/apply" }),
+      makeJob({ id: "ww_test", companyId: "c11", location: "Remote", isRemote: true, remoteScope: "worldwide", title: "Senior AI Engineer", applyTarget: "https://jobs.curriculo.me/testbik" }),
+      makeJob({ id: "ww_side", companyId: "c12", location: "Remote", isRemote: true, remoteScope: "worldwide", title: "Software Engineer", applyTarget: "https://posthog.com/side-projects" }),
+      makeJob({ id: "ww_ok", companyId: "c13", location: "Remote", isRemote: true, remoteScope: "worldwide", title: "Senior Software Engineer - Distributed Systems", applyTarget: "https://jobs.ashbyhq.com/okco/123" }),
+      // New grad noise vs valid
+      makeJob({ id: "ng_pm", companyId: "c14", location: "Remote (US)", isRemote: true, remoteScope: "us_only", seniorityLevel: "new_grad", title: "Group Product Manager, Data Platforms" }),
+      makeJob({ id: "ng_sr", companyId: "c15", location: "Remote (US)", isRemote: true, remoteScope: "us_only", seniorityLevel: "new_grad", title: "Senior Software Engineer" }),
+      makeJob({ id: "ng_ok", companyId: "c16", location: "Boston, MA", isRemote: false, remoteScope: "onsite", seniorityLevel: "new_grad", title: "Entry Level .NET Software Developer", applyTarget: "https://jobs.lever.co/ngco/456" }),
+    ];
+
+    const mw = selectCleanOpenRoles(jobs, nowMs, { predicate: isStrictMidwestTechRole });
+    expect(mw.map((r) => r.id).sort()).toEqual(["mw_ok_1", "mw_ok_2"]);
+
+    const ww = selectCleanOpenRoles(jobs, nowMs, { predicate: isStrictWorldwideRemoteRole });
+    expect(ww.map((r) => r.id)).toEqual(["ww_ok"]);
+
+    const ng = selectCleanOpenRoles(jobs, nowMs, { predicate: isStrictNewGradTechRole });
+    expect(ng.map((r) => r.id)).toEqual(["ng_ok"]);
+
+    // Cross-draft exclusion test
+    const usedIds = new Set(mw.map((r) => r.id));
+    const usedCos = new Set(mw.map((r) => r.companyId));
+    const mwOverlap = selectCleanOpenRoles(jobs, nowMs, {
+      predicate: isStrictMidwestTechRole,
+      excludeJobIds: usedIds,
+      excludeCompanyIds: usedCos,
+    });
+    expect(mwOverlap).toEqual([]);
   });
 
   it("generates Tony-voice drafts with third-party disclaimer and computes weighted axis scores", () => {

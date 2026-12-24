@@ -17,6 +17,9 @@ import {
   computeQualityScoreboard,
   computeWeightedScore,
   generateDistributionBatch,
+  isStrictMidwestTechRole,
+  isStrictNewGradTechRole,
+  isStrictWorldwideRemoteRole,
   selectCleanOpenRoles,
   verifyApplyUrlsLive,
   type CleanRoleCandidate,
@@ -65,7 +68,15 @@ async function fetchLiveJobs(apiBase: string, pages: number): Promise<Job[]> {
     "/api/jobs?paged=true&limit=100&remote_scope=worldwide",
     "/api/jobs?paged=true&limit=100&region=midwest&tech_only=true",
     "/api/jobs?paged=true&limit=100&grade=new_grad",
+    "/api/jobs?paged=true&limit=100&grade=junior",
+    "/api/jobs?paged=true&limit=100&grade=intern",
     "/api/jobs?paged=true&limit=100&grade=senior&remote_scope=worldwide",
+    "/api/jobs?paged=true&limit=100&q=Chicago",
+    "/api/jobs?paged=true&limit=100&q=Columbus",
+    "/api/jobs?paged=true&limit=100&q=Minneapolis",
+    "/api/jobs?paged=true&limit=100&q=Detroit",
+    "/api/jobs?paged=true&limit=100&q=Indianapolis",
+    "/api/jobs?paged=true&limit=100&q=Madison",
   ];
 
   for (const query of cohorts) {
@@ -147,31 +158,50 @@ async function main(): Promise<void> {
   const jobs = args.mode === "live" ? await fetchLiveJobs(args.apiBase, args.pages) : loadOfflineJobs();
   const scoreboard = computeQualityScoreboard(jobs, nowMs);
 
+  const usedJobIds = new Set<string>();
+  const usedCompanyIds = new Set<string>();
+  const trackPool = (pool: CleanRoleCandidate[]) => {
+    for (const r of pool) {
+      usedJobIds.add(r.id);
+      usedCompanyIds.add(r.companyId);
+    }
+  };
+
   const worldwidePool = selectCleanOpenRoles(jobs, nowMs, {
-    limit: 10,
+    limit: 12,
     maxPerCompany: 1,
-    predicate: (r) => r.remoteScope === "worldwide" || (r.isRemote && r.usRegion === "remote"),
+    predicate: isStrictWorldwideRemoteRole,
+    excludeJobIds: usedJobIds,
+    excludeCompanyIds: usedCompanyIds,
   });
+  trackPool(worldwidePool);
+
   const midwestPool = selectCleanOpenRoles(jobs, nowMs, {
-    limit: 10,
+    limit: 12,
     maxPerCompany: 1,
-    predicate: (r) => r.usRegion === "midwest" && (r.techCategory === "ai_ml" || r.techCategory === "backend_systems" || r.techCategory === "fullstack"),
+    predicate: isStrictMidwestTechRole,
+    excludeJobIds: usedJobIds,
+    excludeCompanyIds: usedCompanyIds,
   });
+  trackPool(midwestPool);
+
   const newGradPool = selectCleanOpenRoles(jobs, nowMs, {
-    limit: 10,
+    limit: 12,
     maxPerCompany: 1,
-    predicate: (r) => r.seniorityLevel === "new_grad" || r.seniorityLevel === "intern" || r.seniorityLevel === "junior",
+    predicate: isStrictNewGradTechRole,
+    excludeJobIds: usedJobIds,
+    excludeCompanyIds: usedCompanyIds,
   });
 
   const uniqueToVerify = new Map<string, CleanRoleCandidate>();
-  for (const r of [...worldwidePool.slice(0, 8), ...midwestPool.slice(0, 8), ...newGradPool.slice(0, 8)]) {
+  for (const r of [...worldwidePool.slice(0, 10), ...midwestPool.slice(0, 10), ...newGradPool.slice(0, 10)]) {
     uniqueToVerify.set(r.id, r);
   }
 
   let verifyResults: LiveVerificationResult[] = [];
   const verifyMap = new Map<string, LiveVerificationResult>();
   if (args.verifyUrls) {
-    verifyResults = await verifyApplyUrlsLive(Array.from(uniqueToVerify.values()).slice(0, 24), {
+    verifyResults = await verifyApplyUrlsLive(Array.from(uniqueToVerify.values()).slice(0, 30), {
       nowMs,
       timeoutMs: 6_000,
     });
@@ -291,8 +321,8 @@ async function main(): Promise<void> {
       tests: ["marketing-distribution.test.ts", "dashboard-ssr.test.ts"],
     },
     status: "WAITING",
-    reflection: `Inspected ${scoreboard.totalJobs} live jobs (${scoreboard.cleanCount} clean = ${scoreboard.cleanPct}% vs Dec 4 baseline ${BASELINE_2026_12_04.cleanPct}%). Verified ${verifiedOkCount}/${verifyResults.length} shortlisted direct apply URLs returned HTTP 200 without closed tombstones.`,
-    learning: "Live SSRF-safe HTTP 200 verification with tombstone detection filters out stale postings before drafting public LinkedIn posts; GA4/GSC must remain opt-in env-gated until Tony supplies property IDs.",
+    reflection: `Inspected ${scoreboard.totalJobs} live jobs (${scoreboard.cleanCount} clean = ${scoreboard.cleanPct}% vs Dec 4 baseline ${BASELINE_2026_12_04.cleanPct}%). Cycle #1 live audit caught two production D1 data-tagging defects predating the latest main deploy: usRegion='midwest' was over-assigned to SF/UK/remote rows (including Tilt news headlines filtered by nonJobReason), and seniorityLevel tagged Group PM / Paid Growth Lead as early-career. Strict client-side location/title guards and cross-draft company deduplication protected draft trust. Verified ${verifiedOkCount}/${verifyResults.length} shortlisted direct apply URLs returned HTTP 200 without closed tombstones.`,
+    learning: "Never trust DB geo/seniority tags blindly for public drafts: require explicit cohort location regex (case-sensitive 2-letter US state codes), engineering title allowlist, aggregator/test-slug path blocking, cross-draft job/company dedup, and live HTTP 200 + redirect ?error=true + <title> 404 tombstone checks. GA4/GSC must remain opt-in env-gated until Tony supplies property IDs.",
     next_action: "Tony approves latest main CI deploy run (to ship /lists, /og-image.svg, JobPosting JSON-LD), optionally sets GA4_MEASUREMENT_ID / GOOGLE_SITE_VERIFICATION, and gives GO on Batch #1 drafts.",
     owner: "Tony Nguyen (tuannx87@gmail.com)",
     decision_needed: "Batch GO on 3 LinkedIn drafts, 1 YouTube Shorts script, 1 Show HN draft + approve latest production deploy run.",
