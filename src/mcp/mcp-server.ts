@@ -39,6 +39,13 @@ import {
   isValidEmploymentType,
   isValidRemoteScopeFilter,
 } from "../utils/remote-classifier.js";
+import {
+  buildWeeklyDigest,
+  MAX_DIGEST_DAYS,
+  MAX_DIGEST_LIMIT,
+  MIN_DIGEST_DAYS,
+  MIN_DIGEST_LIMIT,
+} from "../community/weekly-digest.js";
 import type { TechCategory, UsRegion } from "../types/domain.js";
 
 export const SUPPORTED_MCP_VERSIONS = [
@@ -73,6 +80,7 @@ export const PUBLIC_READ_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
   "list_target_groups",
   "get_realtime_jd_ranking_report",
   "query_market_analytics",
+  "generate_weekly_digest",
 ]);
 
 export const PUBLIC_JSONRPC_METHODS: ReadonlySet<string> = new Set([
@@ -106,6 +114,7 @@ export const READ_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
   "rank_jobs_for_profile",
   "list_new_match_alerts",
   "query_market_analytics",
+  "generate_weekly_digest",
 ]);
 
 const TOOL_ANNOTATIONS: Record<string, { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }> = {
@@ -126,6 +135,7 @@ const TOOL_ANNOTATIONS: Record<string, { readOnlyHint: boolean; destructiveHint:
   save_job_filter: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   list_new_match_alerts: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   query_market_analytics: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  generate_weekly_digest: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   batch_execute: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 };
 
@@ -968,6 +978,21 @@ export class McpServerHandler {
         },
       },
       {
+        name: "generate_weekly_digest",
+        description: "Generate a deterministic weekly digest of newly discovered, verified direct-employer tech roles with LinkedIn Markdown, strictly escaped Telegram HTML/Markdown, and a hiring insight summary backed by rul-sqlite analytics. Public read-only tool: free and works without login.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            days: { type: "number", minimum: MIN_DIGEST_DAYS, maximum: MAX_DIGEST_DAYS, description: "Lookback window in days (1-30, default 7)" },
+            limit: { type: "number", minimum: MIN_DIGEST_LIMIT, maximum: MAX_DIGEST_LIMIT, description: "Maximum roles to highlight (5-15, default 10)" },
+            region: { type: "string", enum: ["all", ...REGION_KEYS], description: "Optional US region filter" },
+            remote_scope: { type: "string", enum: [...REMOTE_SCOPE_FILTER_KEYS], description: "Optional remote work scope filter" },
+            fields: { type: "array", items: { type: "string" }, description: "Optional post-redaction dot-path projection" },
+            compact: { type: "boolean", description: "Omit whitespace and duplicate structuredContent" },
+          },
+        },
+      },
+      {
         name: "batch_execute",
         description: "Execute 1 to 16 MCP tool calls in a single round-trip with per-item error isolation and optional read_only enforcement.",
         inputSchema: {
@@ -1678,6 +1703,38 @@ export class McpServerHandler {
           return analytics;
         }
         return report.analytics ?? this.rerankerService.analyzeScoredJobs(report.topRankedJobs, report.generatedAt);
+      }
+
+      case "generate_weekly_digest": {
+        const jobsRes = await this.jobRepo.listPaged({ page: 1, limit: 300, techOnly: true });
+        const companiesMap = await this.companyRepo.findByIds(jobsRes.items.map((j) => j.companyId));
+        const report = this.rerankerService.generateRealtimeReport(jobsRes.items, companiesMap);
+        const queryOpts: MarketAnalyticsQueryOptions = {};
+        const regionArg =
+          typeof args.region === "string" && (REGION_KEYS as readonly string[]).includes(args.region)
+            ? (args.region as UsRegion)
+            : undefined;
+        const remoteScopeArg =
+          typeof args.remote_scope === "string" && isValidRemoteScopeFilter(args.remote_scope)
+            ? args.remote_scope
+            : undefined;
+        if (regionArg) queryOpts.region = regionArg;
+        if (remoteScopeArg) queryOpts.remoteScope = remoteScopeArg;
+        const analytics =
+          regionArg || remoteScopeArg
+            ? this.rerankerService.analyzeScoredJobs(report.topRankedJobs, report.generatedAt, queryOpts)
+            : report.analytics ?? this.rerankerService.analyzeScoredJobs(report.topRankedJobs, report.generatedAt);
+
+        return await buildWeeklyDigest({
+          jobs: jobsRes.items,
+          companiesMap,
+          analytics,
+          days: typeof args.days === "number" ? args.days : undefined,
+          limit: typeof args.limit === "number" ? args.limit : undefined,
+          nowMs: report.generatedAt,
+          region: typeof args.region === "string" ? args.region : undefined,
+          remoteScope: remoteScopeArg,
+        });
       }
 
       case "batch_execute": {
