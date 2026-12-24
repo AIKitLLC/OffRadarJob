@@ -50,14 +50,14 @@ afterEach(() => {
 
 describe("Offline Local Stdio MCP + rul-sqlite v0.3.0 WASM", () => {
   it("loads built-in verified remote directory and curated seeds with rul-sqlite ready", async () => {
-    const dataset = await loadOfflineDataset();
+    const dataset = await loadOfflineDataset({ includePublishedData: false });
     expect(dataset.stats.companiesLoaded).toBeGreaterThanOrEqual(250);
     expect(dataset.stats.remoteDirectoryCount).toBeGreaterThan(150);
     expect(dataset.stats.curatedSeedCount).toBeGreaterThan(50);
     expect(dataset.stats.rulSqliteReady).toBe(true);
     expect(dataset.stats.engine).toBe(RUL_SQLITE_ENGINE_HEADER);
 
-    const runtime = await createOfflineMcpRuntime();
+    const runtime = await createOfflineMcpRuntime({ includePublishedData: false });
     const raw = await runtime.handleLine(
       JSON.stringify({
         jsonrpc: "2.0",
@@ -149,6 +149,7 @@ describe("Offline Local Stdio MCP + rul-sqlite v0.3.0 WASM", () => {
       snapshotPath,
       includeBuiltInDirectory: false,
       includeCuratedSeeds: false,
+      includePublishedData: false,
     });
     expect(runtime.dataset.stats.snapshotJobsLoaded).toBe(2);
 
@@ -194,6 +195,7 @@ describe("Offline Local Stdio MCP + rul-sqlite v0.3.0 WASM", () => {
       snapshotPath: pagedItemsPath,
       includeBuiltInDirectory: false,
       includeCuratedSeeds: false,
+      includePublishedData: false,
     });
     expect(pagedDataset.stats.snapshotJobsLoaded).toBe(1);
     expect(pagedDataset.stats.jobsLoaded).toBe(1);
@@ -239,6 +241,7 @@ describe("Offline Local Stdio MCP + rul-sqlite v0.3.0 WASM", () => {
       sqlitePath,
       includeBuiltInDirectory: false,
       includeCuratedSeeds: false,
+      includePublishedData: false,
     });
     expect(runtime.dataset.stats.sqliteJobsLoaded).toBe(1);
     const out = JSON.parse(

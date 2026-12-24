@@ -1012,6 +1012,8 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
         <p>Direct-Hire Micro-Companies, US Hubs &amp; All-Type Remote Jobs</p>
       </div>
       <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml" target="_blank" rel="noopener noreferrer" class="agent-link">+ Submit a Job</a>
+        <a href="/api/public-data/manifest" class="agent-link">Open Data</a>
         <a href="/agents.html" class="agent-link">🤖 AI Agents / MCP</a>
         <div id="auth-section" style="display: flex; align-items: center; gap: 8px;">
           <!-- Populated by JS -->
@@ -4321,6 +4323,19 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       if (!document.hidden) fetchStats();
     }, 30000);
   </script>
+    <footer aria-label="Open data and community links" style="margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--card-border); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; font-size: 13px; color: var(--text-muted);">
+      <div>
+        <strong style="color: var(--text);">OffRadarJob Open Data</strong> &mdash; Direct-hire micro-company and remote job directory.
+      </div>
+      <nav aria-label="Footer navigation" style="display: flex; flex-wrap: wrap; gap: 14px; align-items: center;">
+        <a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml" target="_blank" rel="noopener noreferrer" style="color: #7dd3fc; text-decoration: none;">Submit a Job</a>
+        <a href="/api/public-data/manifest" style="color: #7dd3fc; text-decoration: none;">Open Data</a>
+        <a href="https://github.com/AIKitLLC/OffRadarJob/tree/main/data/published" target="_blank" rel="noopener noreferrer" style="color: #7dd3fc; text-decoration: none;">GitHub Dataset</a>
+        <a href="/agents.html" style="color: #7dd3fc; text-decoration: none;">AI Agents / MCP</a>
+        <a href="/openapi.json" style="color: #7dd3fc; text-decoration: none;">OpenAPI</a>
+        <a href="/llms.txt" style="color: #7dd3fc; text-decoration: none;">llms.txt</a>
+      </nav>
+    </footer>
     </main>
 </body>
 </html>`;

@@ -40,6 +40,15 @@ export function renderLlmsTxt(origin: string): string {
 - \`GET ${base}/api/reports/realtime-jd-ranking\` — Continuous JD reranking pulse report with trending skills and embedded analytics.
 - \`GET ${base}/api/target-groups\` — Target employer archetypes for resume optimization.
 
+## Open Data Exports & GitHub Contributions (No Auth Required)
+- \`GET ${base}/api/public-data/manifest\` — Open data manifest JSON (schemaVersion, license, counts, endpoints, contribution URLs, engine).
+- \`GET ${base}/api/public-data/jobs.ndjson\` — Open jobs in canonical NDJSON (\`remote_scope\`, \`region\`, \`tech_only\`, \`limit\` 1..500, default 200; PII-free).
+- \`GET ${base}/api/public-data/companies.ndjson\` — Public companies in canonical NDJSON (\`region\`, \`limit\` 1..500, default 200; strips \`contactEmail\` and internal fields).
+- In-repo published dataset: https://github.com/AIKitLLC/OffRadarJob/tree/main/data/published (\`data/published/jobs.ndjson\`, \`data/published/companies.ndjson\`, \`data/published/manifest.json\`).
+- Submit a Job: https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml
+- Submit a Company: https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-company.yml
+- Submit a GitHub Source: https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-github-source.yml
+
 ## MCP 2026-07-28 2-Call Recipe (No Login Needed for Public Read-Only Tools)
 Endpoint: \`POST ${base}/mcp\` with header \`MCP-Protocol-Version: 2026-07-28\`.
 
@@ -186,6 +195,44 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
           responses: { "200": { description: "Target groups directory JSON" } },
         },
       },
+      "/api/public-data/manifest": {
+        get: {
+          summary: "Open Data dataset manifest (schemaVersion, license, counts, endpoints, contribution URLs)",
+          responses: { "200": { description: "Open data manifest JSON" } },
+        },
+      },
+      "/api/public-data/jobs.ndjson": {
+        get: {
+          summary: "Export open jobs as canonical NDJSON (PII-free, no auth required)",
+          parameters: [
+            { name: "remote_scope", in: "query", schema: { type: "string", enum: [...REMOTE_SCOPE_FILTER_KEYS] } },
+            { name: "region", in: "query", schema: { type: "string", enum: ["midwest", "west", "northeast", "south", "mountain", "remote"] } },
+            { name: "tech_only", in: "query", schema: { type: "boolean", default: true } },
+            { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 500, default: 200 } },
+          ],
+          responses: {
+            "200": {
+              description: "Newline-delimited JSON stream of open public job records",
+              content: { "application/x-ndjson": { schema: { type: "string" } } },
+            },
+          },
+        },
+      },
+      "/api/public-data/companies.ndjson": {
+        get: {
+          summary: "Export public companies as canonical NDJSON (contactEmail and internal fields stripped)",
+          parameters: [
+            { name: "region", in: "query", schema: { type: "string", enum: ["midwest", "west", "northeast", "south", "mountain", "remote"] } },
+            { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 500, default: 200 } },
+          ],
+          responses: {
+            "200": {
+              description: "Newline-delimited JSON stream of public company records",
+              content: { "application/x-ndjson": { schema: { type: "string" } } },
+            },
+          },
+        },
+      },
       "/.well-known/mcp/server-card.json": {
         get: {
           summary: "MCP 2026-07-28 stateless server card",
@@ -296,11 +343,28 @@ npm run mcp:offline -- --snapshot ./jobs.json
 npm run mcp:offline -- --sqlite ./offradar.sqlite</pre>
     </section>
 
+    <section class="card" aria-labelledby="open-data-heading">
+      <h2 id="open-data-heading">Open Data &amp; Community Contributions</h2>
+      <p style="color: var(--muted);">Free, permissive-license NDJSON exports with zero auth required. Direct employer links only; emails and internal tokens are stripped.</p>
+      <ul>
+        <li><a href="/api/public-data/manifest">/api/public-data/manifest</a> — Open Data manifest JSON</li>
+        <li><a href="/api/public-data/jobs.ndjson">/api/public-data/jobs.ndjson</a> — Open jobs NDJSON feed (<code>limit=1..500</code>)</li>
+        <li><a href="/api/public-data/companies.ndjson">/api/public-data/companies.ndjson</a> — Public companies NDJSON feed (<code>limit=1..500</code>)</li>
+        <li><a href="https://github.com/AIKitLLC/OffRadarJob/tree/main/data/published" target="_blank" rel="noopener noreferrer">data/published/*.ndjson</a> — In-repo published dataset on GitHub</li>
+        <li><a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml" target="_blank" rel="noopener noreferrer">Submit a Job</a> — Open a structured GitHub issue</li>
+        <li><a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-company.yml" target="_blank" rel="noopener noreferrer">Submit a Company</a> — Add a direct-hire employer</li>
+        <li><a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-github-source.yml" target="_blank" rel="noopener noreferrer">Submit a GitHub Source</a> — Propose a permissive-license open dataset</li>
+      </ul>
+    </section>
+
     <section class="card" aria-labelledby="curl-heading">
       <h2 id="curl-heading">Public REST Recipes (No Auth)</h2>
       <pre>curl "${base}/api/jobs?remote_scope=worldwide&amp;paged=true&amp;limit=10"
 curl "${base}/api/jobs?remote_scope=all_remote&amp;employment_type=contract&amp;tech_only=false"
-curl "${base}/api/analytics/market?remote_scope=all_remote"</pre>
+curl "${base}/api/analytics/market?remote_scope=all_remote"
+curl "${base}/api/public-data/manifest"
+curl "${base}/api/public-data/jobs.ndjson?remote_scope=worldwide&amp;limit=50"
+curl "${base}/api/public-data/companies.ndjson?region=remote&amp;limit=50"</pre>
     </section>
   </main>
 </body>
