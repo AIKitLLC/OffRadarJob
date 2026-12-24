@@ -25,6 +25,34 @@ function ssrCount(value: number | undefined | null): string {
 export interface DashboardRenderOptions {
   /** Include the admin entry link. Omit for anyone who is not an admin. */
   includeAdminLink?: boolean;
+  /** Optional validated GA4 Measurement ID (G-XXXXXXXXXX). Renders nothing when omitted/invalid. */
+  ga4MeasurementId?: string | null | undefined;
+  /** Optional validated Google Search Console site verification token. Renders nothing when omitted/invalid. */
+  googleSiteVerification?: string | null | undefined;
+  /** Optional server-rendered schema.org JSON-LD payload for top verified open jobs. */
+  jobsJsonLd?: Record<string, unknown> | null | undefined;
+}
+
+const GA4_ID_RE = /^G-[A-Z0-9]{6,16}$/;
+const GSC_TOKEN_RE = /^[A-Za-z0-9_-]{10,128}$/;
+
+export function sanitizeGa4MeasurementId(raw: string | null | undefined): string | null {
+  const trimmed = (raw ?? "").trim();
+  return GA4_ID_RE.test(trimmed) ? trimmed : null;
+}
+
+export function sanitizeGscVerificationToken(raw: string | null | undefined): string | null {
+  const trimmed = (raw ?? "").trim();
+  return GSC_TOKEN_RE.test(trimmed) ? trimmed : null;
+}
+
+function safeJsonLdForHtml(payload: unknown): string {
+  return JSON.stringify(payload)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }
 
 export function renderDashboardHtml(stats?: PublicDashboardStats | null, options?: DashboardRenderOptions): string {
@@ -32,6 +60,13 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
   const rb = hasStats ? stats!.regionalBreakdown : undefined;
   const midwestPct = hasStats && rb && rb.midwest > 0 ? `${stats!.midwestPercent}%` : "";
   const showAdmin = options?.includeAdminLink === true;
+  const ga4Id = sanitizeGa4MeasurementId(options?.ga4MeasurementId);
+  const gscToken = sanitizeGscVerificationToken(options?.googleSiteVerification);
+  const gscMeta = gscToken ? `\n  <meta name="google-site-verification" content="${gscToken}">` : "";
+  const ga4Script = ga4Id
+    ? `\n  <script async src="https://www.googletagmanager.com/gtag/js?id=${ga4Id}"></script>\n  <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${ga4Id}',{anonymize_ip:true});</script>`
+    : "";
+  const jobsJsonLdText = options?.jobsJsonLd ? safeJsonLdForHtml(options.jobsJsonLd) : "{}";
   const adminLink = showAdmin
     ? `<a href="/admin" id="admin-link" style="text-decoration: none; color: #38bdf8; font-size: 13px; font-weight: 600; padding: 6px 14px; border: 1px solid #1f2a44; border-radius: 8px; background: #131b2e;">⚙️ Admin</a>`
     : "";
@@ -58,33 +93,35 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OffRadarJob — US Micro-Company &amp; Startup Tech Jobs (All 50 States + Midwest Priority)</title>
-  <meta name="description" content="Discover direct-hire US software engineering, AI, and startup roles across all 50 US states, DC, and remote-US teams — with USD salary transparency, work authorization signals, and ATS resume tailoring.">
-  <link rel="canonical" href="https://jobs.ai-kit.net/">
+  <title>OffRadarJob — Direct-Hire Startup, US-Midwest &amp; Worldwide Remote Tech Jobs</title>
+  <meta name="description" content="Direct-hire startup, US-Midwest, and worldwide remote engineering jobs with USD salary signals, open CC0/MIT data, RSS feeds, and no-login MCP access.">
+  <link rel="canonical" href="https://jobs.ai-kit.net/">${gscMeta}
   <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM and AI Agent Guide">
   <link rel="describedby" type="application/json" href="/.well-known/mcp/server-card.json" title="MCP 2026-07-28 Server Card">
-  <meta property="og:title" content="OffRadarJob — US Boutique Startup &amp; Tech Jobs">
-  <meta property="og:description" content="Direct-hire US tech roles across all 50 states, DC, and remote-US startups with USD compensation and US ATS resume optimization.">
+  <meta property="og:title" content="OffRadarJob — Direct-Hire Startup &amp; Worldwide Remote Tech Jobs">
+  <meta property="og:description" content="Direct employer and ATS links across US-Midwest and worldwide remote roles. Free, no-login MCP, RSS feeds, and open CC0/MIT data.">
   <meta property="og:url" content="https://jobs.ai-kit.net/">
+  <meta property="og:image" content="https://jobs.ai-kit.net/og-image.svg">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_US">
-  <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="OffRadarJob — US Micro-Company Tech Jobs">
-  <meta name="twitter:description" content="Off-radar US startup &amp; Midwest engineering roles across all 50 states + DC.">
-  <script type="application/ld+json">${JSON.stringify({
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="OffRadarJob — Direct-Hire Startup &amp; Remote Tech Jobs">
+  <meta name="twitter:description" content="Direct-hire US-Midwest &amp; worldwide remote roles with open CC0/MIT data and no-login MCP.">
+  <meta name="twitter:image" content="https://jobs.ai-kit.net/og-image.svg">
+  <script type="application/ld+json">${safeJsonLdForHtml({
     "@context": "https://schema.org",
     "@type": "WebSite",
     name: "OffRadarJob",
     url: "https://jobs.ai-kit.net/",
     inLanguage: "en-US",
-    description: "Direct-hire US tech job board covering all 50 US states, Washington DC, and remote-US micro-companies.",
+    description: "Direct-hire US and worldwide remote tech job board with open CC0/MIT data and no-login MCP.",
     potentialAction: {
       "@type": "SearchAction",
       target: "https://jobs.ai-kit.net/?search={search_term_string}",
       "query-input": "required name=search_term_string",
     },
   })}</script>
-  <script id="jobs-jsonld" type="application/ld+json">{}</script>
+  <script id="jobs-jsonld" type="application/ld+json">${jobsJsonLdText}</script>${ga4Script}
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">

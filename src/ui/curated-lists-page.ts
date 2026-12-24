@@ -332,11 +332,13 @@ ${rssAlternates}
   <meta property="og:title" content="${escapeHtml(pageTitle)}">
   <meta property="og:description" content="${escapeHtml(pageDescription)}">
   <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
+  <meta property="og:image" content="${escapeHtml(`${base}/og-image.svg`)}">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_US">
-  <meta name="twitter:card" content="summary">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${escapeHtml(pageTitle)}">
   <meta name="twitter:description" content="${escapeHtml(pageDescription)}">
+  <meta name="twitter:image" content="${escapeHtml(`${base}/og-image.svg`)}">
   <script type="application/ld+json">${jsonLd}</script>
   <style>${SHARED_STYLES}</style>
 </head>
@@ -488,11 +490,13 @@ export function renderCuratedListDetailHtml(
   <meta property="og:title" content="${escapeHtml(list.title)}">
   <meta property="og:description" content="${escapeHtml(ogDescription)}">
   <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
+  <meta property="og:image" content="${escapeHtml(`${base}/lists/${list.slug}/og.svg`)}">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_US">
-  <meta name="twitter:card" content="summary">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${escapeHtml(list.title)}">
   <meta name="twitter:description" content="${escapeHtml(ogDescription)}">
+  <meta name="twitter:image" content="${escapeHtml(`${base}/lists/${list.slug}/og.svg`)}">
   <script type="application/ld+json">${jsonLd}</script>
   <style>${SHARED_STYLES}</style>
 </head>

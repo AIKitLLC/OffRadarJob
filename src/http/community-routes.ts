@@ -14,6 +14,7 @@ import {
   renderCuratedListDetailHtml,
   renderCuratedListsIndexHtml,
 } from "../ui/curated-lists-page.js";
+import { renderOgCardSvg } from "../ui/og-card.js";
 import { buildDiscoveryLinkHeader } from "../ax/agent-discovery.js";
 
 const CACHE_CONTROL_PUBLIC = "public, max-age=300";
@@ -109,6 +110,31 @@ export async function handleCommunityRoutes(
         "Referrer-Policy": "strict-origin-when-cross-origin",
         "X-Frame-Options": "DENY",
         Link: buildListLinkHeader(),
+      },
+    });
+  }
+
+  // SVG OpenGraph card endpoint: /lists/:slug/og.svg
+  const ogMatch = path.match(/^\/lists\/([^/]+)\/og\.svg$/);
+  if (ogMatch) {
+    const rawSlug = decodePathSegment(ogMatch[1] ?? "");
+    if (!rawSlug || !isCuratedListSlug(rawSlug)) {
+      return notFoundResponse(false);
+    }
+    const { jobs, companies } = await input.loadDataset();
+    const list = buildCuratedList(rawSlug, { jobs, companies, nowMs: input.nowMs });
+    const svg = renderOgCardSvg({
+      title: list.title,
+      subtitle: list.description,
+      statsText: `${list.totalItems} open ${list.totalItems === 1 ? "role" : "roles"} · RSS 2.0 + JSON · Direct ATS links`,
+      badge: "CURATED JOB LIST",
+      siteLabel: `jobs.ai-kit.net/lists/${list.slug}`,
+    });
+    return new Response(svg, {
+      headers: {
+        "Content-Type": "image/svg+xml; charset=utf-8",
+        "Cache-Control": "public, max-age=600",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   }

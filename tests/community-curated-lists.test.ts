@@ -462,7 +462,8 @@ describe("RSS 2.0 XML & OpenGraph HTML strict escaping", () => {
     expect(detailHtml).toContain('property="og:description"');
     expect(detailHtml).toContain('property="og:url"');
     expect(detailHtml).toContain('property="og:type" content="website"');
-    expect(detailHtml).toContain('name="twitter:card" content="summary"');
+    expect(detailHtml).toContain('name="twitter:card" content="summary_large_image"');
+    expect(detailHtml).toContain('property="og:image" content="https://jobs.ai-kit.net/lists/worldwide-remote/og.svg"');
     expect(detailHtml).toContain('type="application/rss+xml"');
     expect(detailHtml).toContain('type="application/json"');
     expect(detailHtml).toContain("submit-job.yml");
