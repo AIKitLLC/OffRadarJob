@@ -37,6 +37,7 @@ import {
   isValidEmploymentType,
   isValidRemoteScopeFilter,
 } from "./utils/remote-classifier.js";
+import { normalizeDomain } from "./utils/source-policy.js";
 import {
   buildDiscoveryLinkHeader,
   buildOpenApiSpec,
@@ -105,6 +106,140 @@ import { DENYLISTED_ADMIN_TOKEN_HASHES } from "./admin-token-denylist.js";
 import { isBlockedApplyHost } from "./services/apply-url-guard.js";
 
 const CANONICAL_SITE_URL = "https://jobs.ai-kit.net";
+const GITHUB_REPO_URL = "https://github.com/AIKitLLC/OffRadarJob";
+const PUBLIC_DATA_CONTRIBUTION_URLS = {
+  submitJob: `${GITHUB_REPO_URL}/issues/new?template=submit-job.yml`,
+  submitCompany: `${GITHUB_REPO_URL}/issues/new?template=submit-company.yml`,
+  submitGithubSource: `${GITHUB_REPO_URL}/issues/new?template=submit-github-source.yml`,
+  publishedDataset: `${GITHUB_REPO_URL}/tree/main/data/published`,
+} as const;
+
+const TRACKING_QUERY_PARAMS = new Set([
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+  "utm_id",
+  "gclid",
+  "fbclid",
+  "mc_cid",
+  "mc_eid",
+]);
+
+function stripTrackingParams(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    for (const key of Array.from(parsed.searchParams.keys())) {
+      if (TRACKING_QUERY_PARAMS.has(key.toLowerCase()) || key.toLowerCase().startsWith("utm_")) {
+        parsed.searchParams.delete(key);
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+function redactEmails(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const cleaned = value.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted]").trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+function toIsoOrNull(epochMs: number | null | undefined): string | null {
+  if (typeof epochMs !== "number" || !Number.isFinite(epochMs) || epochMs <= 0) return null;
+  return new Date(epochMs).toISOString();
+}
+
+function extractDomainOrNull(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl) return null;
+  try {
+    return normalizeDomain(new URL(rawUrl).hostname) || null;
+  } catch {
+    return null;
+  }
+}
+
+function toPublicJobNdjsonRecord(job: Job): Record<string, unknown> {
+  const isEmailApply = job.applyType === "email" || /^mailto:/i.test(job.applyTarget);
+  const safeApplyTarget = isEmailApply ? null : stripTrackingParams(job.applyTarget) || null;
+  const safeCompanyWebsite = job.companyWebsite ? stripTrackingParams(job.companyWebsite) || null : null;
+  const summary = redactEmails(job.descriptionSummary);
+  return {
+    id: job.id,
+    companyName: job.companyName ?? null,
+    companyDomain: extractDomainOrNull(safeCompanyWebsite),
+    title: job.title,
+    location: redactEmails(job.location),
+    isRemote: job.isRemote,
+    remoteScope: job.remoteScope,
+    employmentType: job.employmentType,
+    seniorityLevel: job.seniorityLevel,
+    techCategory: job.techCategory,
+    isTechRole: job.isTechRole,
+    isAsyncFriendly: job.isAsyncFriendly ?? false,
+    usRegion: job.usRegion ?? "other",
+    applyType: job.applyType === "form" ? "form" : isEmailApply ? "email" : "url",
+    applyTarget: safeApplyTarget,
+    summary: summary ? summary.slice(0, 320) : null,
+    skills: Array.isArray(job.skills) ? job.skills.slice(0, 20) : [],
+    salaryMin: job.salaryMin ?? null,
+    salaryMax: job.salaryMax ?? null,
+    salaryCurrency: job.salaryCurrency ?? null,
+    postedAt: toIsoOrNull(job.postedAt ?? null),
+    sourceId: "offradar_live",
+    sourceRepo: "AIKitLLC/OffRadarJob",
+    sourceUrl: safeApplyTarget ?? safeCompanyWebsite,
+    license: "MIT / CC0-1.0 / Open Permissive",
+    attribution: "OffRadarJob Public Directory",
+    contributor: null,
+    verifiedAt: toIsoOrNull(job.lastVerifiedAt ?? job.lastSeenAt) ?? new Date().toISOString(),
+    status: "open",
+  };
+}
+
+function toPublicCompanyNdjsonRecord(company: Record<string, unknown> & {
+  id: string;
+  domain: string;
+  name: string;
+  websiteUrl: string;
+}): Record<string, unknown> {
+  const description = typeof company["description"] === "string" ? redactEmails(company["description"]) : null;
+  const locationHint = typeof company["locationHint"] === "string" ? redactEmails(company["locationHint"]) : null;
+  const safeWebsite = stripTrackingParams(company.websiteUrl) || `https://${company.domain}`;
+  const usRegion = typeof company["usRegion"] === "string" ? company["usRegion"] : "other";
+  const remoteFriendly =
+    usRegion === "remote" ||
+    (locationHint ?? "").toLowerCase().includes("remote") ||
+    (typeof company["companyTier"] === "string" && company["companyTier"].toLowerCase().includes("remote"));
+  const updatedIso =
+    toIsoOrNull(typeof company["updatedAt"] === "number" ? company["updatedAt"] : undefined) ??
+    toIsoOrNull(typeof company["createdAt"] === "number" ? company["createdAt"] : undefined) ??
+    new Date().toISOString();
+  return {
+    id: company.id,
+    name: company.name,
+    domain: company.domain,
+    websiteUrl: safeWebsite,
+    careersUrl: null,
+    description: description ? description.slice(0, 320) : null,
+    locationHint,
+    techStack: Array.isArray(company["techStack"]) ? company["techStack"].slice(0, 25) : [],
+    headcountEstimate: typeof company["headcountEstimate"] === "string" ? company["headcountEstimate"] : null,
+    usRegion,
+    remoteFriendly,
+    sourceId: typeof company["discoverySource"] === "string" ? company["discoverySource"] : "offradar_live",
+    sourceRepo: "AIKitLLC/OffRadarJob",
+    sourceUrl: safeWebsite,
+    license: "MIT / CC0-1.0 / Open Permissive",
+    attribution: "OffRadarJob Public Directory",
+    contributor: null,
+    verifiedAt: updatedIso,
+    updatedAt: updatedIso,
+  };
+}
 
 /**
  * Resolves the canonical public origin for discovery documents.
@@ -1240,6 +1375,128 @@ export default {
       return Response.json({
         total: Object.keys(TARGET_GROUPS).length,
         groups: Object.values(TARGET_GROUPS),
+      });
+    }
+
+    // 5d. Public Open Data Exports (read-only, no auth, PII stripped, bounded limits)
+    if (path === "/api/public-data/manifest" && request.method === "GET") {
+      const origin = resolvePublicOrigin(url);
+      const stats = await loadPublicStats();
+      return Response.json(
+        {
+          schemaVersion: 1,
+          format: "offradar-open-data/v1",
+          license: "MIT / CC0-1.0 / Open Permissive",
+          counts: {
+            companies: stats.companiesCount,
+            techJobs: stats.jobsCount,
+            openJobs: stats.allOpenJobsCount,
+            remoteJobs: stats.remoteCount,
+            worldwideJobs: stats.worldwideCount,
+          },
+          endpoints: {
+            manifest: `${origin}/api/public-data/manifest`,
+            jobsNdjson: `${origin}/api/public-data/jobs.ndjson`,
+            companiesNdjson: `${origin}/api/public-data/companies.ndjson`,
+          },
+          githubRepository: GITHUB_REPO_URL,
+          contributionUrls: PUBLIC_DATA_CONTRIBUTION_URLS,
+          engine: RUL_SQLITE_ENGINE_HEADER,
+          generatedAt: new Date().toISOString(),
+        },
+        {
+          headers: {
+            "Cache-Control": "public, max-age=300",
+            "X-Public-Data-Format": "offradar-open-data/v1",
+            "X-Analytics-Engine": RUL_SQLITE_ENGINE_HEADER,
+            Link: buildDiscoveryLinkHeader(),
+          },
+        }
+      );
+    }
+
+    if (path === "/api/public-data/jobs.ndjson" && request.method === "GET") {
+      const limit = parseBoundedInt(url.searchParams.get("limit"), 200, 1, 500);
+      const regionParam = url.searchParams.get("region");
+      const region = regionParam && regionParam !== "all" ? regionParam : undefined;
+      if (region && !(REGION_KEYS as readonly string[]).includes(region)) {
+        return Response.json(
+          { error: `Invalid region: must be one of ${REGION_KEYS.join(", ")}` },
+          { status: 400 }
+        );
+      }
+      const rawRemoteScope = url.searchParams.get("remote_scope");
+      const remoteScope =
+        rawRemoteScope && rawRemoteScope !== "all" && isValidRemoteScopeFilter(rawRemoteScope)
+          ? rawRemoteScope
+          : undefined;
+      if (rawRemoteScope && rawRemoteScope !== "all" && !remoteScope) {
+        return Response.json(
+          { error: `Invalid remote_scope: must be one of ${REMOTE_SCOPE_FILTER_KEYS.join(", ")}` },
+          { status: 400 }
+        );
+      }
+      const techOnlyParam = url.searchParams.get("tech_only");
+      const techOnly = techOnlyParam === "false" ? false : true;
+
+      const jobs = await jobRepo.list({
+        limit,
+        region,
+        remoteScope,
+        techOnly,
+      });
+      const lines = jobs
+        .filter((j) => j.status === "open")
+        .map((j) => JSON.stringify(toPublicJobNdjsonRecord(j)));
+      const body = lines.length > 0 ? `${lines.join("\n")}\n` : "";
+
+      return new Response(body, {
+        headers: {
+          "Content-Type": "application/x-ndjson; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "X-Public-Data-Format": "offradar-jobs-ndjson/v1",
+          "X-Analytics-Engine": RUL_SQLITE_ENGINE_HEADER,
+          "X-Content-Type-Options": "nosniff",
+          Link: buildDiscoveryLinkHeader(),
+        },
+      });
+    }
+
+    if (path === "/api/public-data/companies.ndjson" && request.method === "GET") {
+      const limit = parseBoundedInt(url.searchParams.get("limit"), 200, 1, 500);
+      const regionParam = url.searchParams.get("region");
+      const region = regionParam && regionParam !== "all" ? regionParam : undefined;
+      if (region && !(REGION_KEYS as readonly string[]).includes(region)) {
+        return Response.json(
+          { error: `Invalid region: must be one of ${REGION_KEYS.join(", ")}` },
+          { status: 400 }
+        );
+      }
+
+      const fetchLimit = region === "remote" ? 500 : limit;
+      let companies = await companyRepo.list(fetchLimit, region === "remote" ? undefined : region);
+      if (region === "remote") {
+        companies = companies
+          .filter(
+            (c) =>
+              c.usRegion === "remote" ||
+              (c.locationHint ?? "").toLowerCase().includes("remote") ||
+              (c.companyTier ?? "").toLowerCase().includes("remote")
+          )
+          .slice(0, limit);
+      }
+      const lines = companies.map((c) => JSON.stringify(toPublicCompanyNdjsonRecord(c as Record<string, unknown> & { id: string; domain: string; name: string; websiteUrl: string })));
+      const body = lines.length > 0 ? `${lines.join("\n")}\n` : "";
+
+      return new Response(body, {
+        headers: {
+          "Content-Type": "application/x-ndjson; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "X-Public-Data-Format": "offradar-companies-ndjson/v1",
+          "X-Analytics-Engine": RUL_SQLITE_ENGINE_HEADER,
+          "X-Content-Type-Options": "nosniff",
+          Link: buildDiscoveryLinkHeader(),
+        },
       });
     }
 

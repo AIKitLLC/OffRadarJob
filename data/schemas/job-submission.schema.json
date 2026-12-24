@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AIKitLLC/OffRadarJob/blob/main/data/schemas/job-submission.schema.json",
+  "title": "OffRadarJob Community Job Submission",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "kind",
+    "companyName",
+    "companyWebsite",
+    "title",
+    "location",
+    "remoteScope",
+    "employmentType",
+    "applyUrl",
+    "summary",
+    "license",
+    "submittedAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "kind": {
+      "const": "job"
+    },
+    "companyName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "companyWebsite": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 180
+    },
+    "location": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "remoteScope": {
+      "type": "string",
+      "enum": [
+        "worldwide",
+        "us_only",
+        "americas",
+        "emea_eu",
+        "apac",
+        "timezone_bound",
+        "hybrid",
+        "onsite"
+      ]
+    },
+    "employmentType": {
+      "type": "string",
+      "enum": [
+        "full-time",
+        "part-time",
+        "contract",
+        "internship",
+        "other"
+      ]
+    },
+    "seniorityLevel": {
+      "type": "string",
+      "enum": [
+        "intern",
+        "new_grad",
+        "junior",
+        "mid",
+        "senior",
+        "lead",
+        "founding"
+      ]
+    },
+    "techCategory": {
+      "type": "string",
+      "enum": [
+        "ai_ml",
+        "backend_systems",
+        "frontend_ui",
+        "fullstack",
+        "devops_cloud",
+        "product_design",
+        "other_tech"
+      ]
+    },
+    "applyUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 320
+    },
+    "skills": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      }
+    },
+    "salaryMin": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 2000000
+    },
+    "salaryMax": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 2000000
+    },
+    "salaryCurrency": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Z]{3}$"
+    },
+    "postedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z)?$"
+    },
+    "sourceUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://"
+    },
+    "license": {
+      "const": "CC0-1.0"
+    },
+    "contributor": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$"
+    },
+    "submittedAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}(?:T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z)?$"
+    },
+    "issueNumber": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

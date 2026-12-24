@@ -3,7 +3,8 @@
  * Zero network calls, zero login required.
  */
 
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { InMemoryD1Database } from "../db/in-memory-db.js";
 import {
   CompanyRepository,
@@ -33,6 +34,7 @@ import type {
 } from "../types/domain.js";
 
 const MAX_SNAPSHOT_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_CONTRIBUTION_FILE_BYTES = 1 * 1024 * 1024;
 const MAX_SQLITE_COMPANIES = 5_000;
 const MAX_SQLITE_JOBS = 10_000;
 
@@ -41,6 +43,8 @@ export interface OfflineDatasetOptions {
   sqlitePath?: string | undefined;
   includeBuiltInDirectory?: boolean | undefined;
   includeCuratedSeeds?: boolean | undefined;
+  includePublishedData?: boolean | undefined;
+  publishedDataDir?: string | undefined;
 }
 
 export interface OfflineDatasetStats {
@@ -50,6 +54,9 @@ export interface OfflineDatasetStats {
   curatedSeedCount: number;
   snapshotJobsLoaded: number;
   sqliteJobsLoaded: number;
+  publishedCompaniesLoaded: number;
+  publishedJobsLoaded: number;
+  contributionsLoaded: number;
   rulSqliteReady: boolean;
   engine: string;
 }
@@ -149,6 +156,19 @@ function normalizeUsRegion(raw: unknown): UsRegion | undefined {
   return typeof raw === "string" && valid.has(raw) ? (raw as UsRegion) : undefined;
 }
 
+function toEpochMs(raw: unknown, fallback: number): number {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    return Math.floor(raw);
+  }
+  if (typeof raw === "string" && raw.trim().length > 0) {
+    const parsed = Date.parse(raw.trim());
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return fallback;
+}
+
 function toSafeUrl(raw: unknown, fallbackHost?: string): string {
   if (typeof raw === "string" && /^https?:\/\//i.test(raw.trim())) {
     return raw.trim();
@@ -203,6 +223,10 @@ function normalizeCompanyInput(raw: Record<string, unknown>, now: number): Compa
     typeof raw["isMidwest"] === "boolean"
       ? raw["isMidwest"]
       : raw["is_midwest"] === 1 || raw["is_midwest"] === true || detectedRegion === "midwest";
+  const remoteFriendly = raw["remoteFriendly"] === true;
+  const resolvedRegion: UsRegion =
+    normalizeUsRegion(regionRaw) ??
+    (locationHint ? detectUsRegion(locationHint) : remoteFriendly ? "remote" : "other");
 
   return {
     id,
@@ -228,9 +252,13 @@ function normalizeCompanyInput(raw: Record<string, unknown>, now: number): Compa
         ? raw["discoverySource"]
         : typeof raw["discovery_source"] === "string"
           ? raw["discovery_source"]
-          : "offline_snapshot",
-    isMidwest,
-    usRegion: detectedRegion,
+          : typeof raw["sourceId"] === "string"
+            ? raw["sourceId"]
+            : raw["kind"] === "company"
+              ? "community_contribution"
+              : "offline_snapshot",
+    isMidwest: isMidwest || resolvedRegion === "midwest",
+    usRegion: resolvedRegion,
     fundingStage:
       typeof raw["fundingStage"] === "string"
         ? raw["fundingStage"]
@@ -261,18 +289,8 @@ function normalizeCompanyInput(raw: Record<string, unknown>, now: number): Compa
         : typeof raw["primary_department"] === "string"
           ? raw["primary_department"]
           : null,
-    createdAt:
-      typeof raw["createdAt"] === "number" && raw["createdAt"] > 0
-        ? Math.floor(raw["createdAt"])
-        : typeof raw["created_at"] === "number" && raw["created_at"] > 0
-          ? Math.floor(raw["created_at"])
-          : now,
-    updatedAt:
-      typeof raw["updatedAt"] === "number" && raw["updatedAt"] > 0
-        ? Math.floor(raw["updatedAt"])
-        : typeof raw["updated_at"] === "number" && raw["updated_at"] > 0
-          ? Math.floor(raw["updated_at"])
-          : now,
+    createdAt: toEpochMs(raw["createdAt"] ?? raw["created_at"] ?? raw["verifiedAt"] ?? raw["submittedAt"], now),
+    updatedAt: toEpochMs(raw["updatedAt"] ?? raw["updated_at"] ?? raw["verifiedAt"] ?? raw["submittedAt"], now),
   };
 }
 
@@ -284,6 +302,10 @@ function normalizeJobInput(
   const title = typeof raw["title"] === "string" ? raw["title"].trim() : "";
   if (!title) return null;
 
+  const companyDomain =
+    typeof raw["companyDomain"] === "string" && raw["companyDomain"].trim().length > 0
+      ? normalizeDomain(raw["companyDomain"].trim())
+      : "";
   const companyName =
     typeof raw["companyName"] === "string"
       ? raw["companyName"]
@@ -295,9 +317,11 @@ function normalizeJobInput(
       ? raw["companyId"].trim()
       : typeof raw["company_id"] === "string" && raw["company_id"].trim().length > 0
         ? raw["company_id"].trim()
-        : companyName
-          ? sanitizeId("comp", companyName)
-          : "comp_offline_unknown";
+        : companyDomain
+          ? sanitizeId("comp", companyDomain)
+          : companyName
+            ? sanitizeId("comp", companyName)
+            : "comp_offline_unknown";
   const id =
     typeof raw["id"] === "string" && raw["id"].trim().length > 0
       ? raw["id"].trim()
@@ -308,7 +332,9 @@ function normalizeJobInput(
       ? raw["descriptionSummary"]
       : typeof raw["description_summary"] === "string"
         ? raw["description_summary"]
-        : null;
+        : typeof raw["summary"] === "string"
+          ? raw["summary"]
+          : null;
   const rawContent =
     typeof raw["rawContent"] === "string"
       ? raw["rawContent"]
@@ -337,13 +363,15 @@ function normalizeJobInput(
       ? raw["applyTarget"].trim()
       : typeof raw["apply_target"] === "string" && raw["apply_target"].trim().length > 0
         ? raw["apply_target"].trim()
-        : "https://example.invalid/apply";
-  const firstSeenRaw = raw["firstSeenAt"] ?? raw["first_seen_at"];
-  const lastSeenRaw = raw["lastSeenAt"] ?? raw["last_seen_at"];
-  const firstSeenAt =
-    typeof firstSeenRaw === "number" && firstSeenRaw > 0 ? Math.floor(firstSeenRaw) : now;
-  const lastSeenAt =
-    typeof lastSeenRaw === "number" && lastSeenRaw > 0 ? Math.floor(lastSeenRaw) : firstSeenAt;
+        : typeof raw["applyUrl"] === "string" && raw["applyUrl"].trim().length > 0
+          ? raw["applyUrl"].trim()
+          : "https://example.invalid/apply";
+  const firstSeenRaw = raw["firstSeenAt"] ?? raw["first_seen_at"] ?? raw["postedAt"] ?? raw["submittedAt"] ?? raw["verifiedAt"];
+  const lastSeenRaw = raw["lastSeenAt"] ?? raw["last_seen_at"] ?? raw["verifiedAt"] ?? raw["submittedAt"];
+  const firstSeenAt = toEpochMs(firstSeenRaw, now);
+  const lastSeenAt = toEpochMs(lastSeenRaw, firstSeenAt);
+  const postedAtRaw = raw["postedAt"] ?? raw["posted_at"];
+  const postedAt = postedAtRaw != null ? toEpochMs(postedAtRaw, 0) || null : null;
 
   const salaryMinRaw = raw["salaryMin"] ?? raw["salary_min"];
   const salaryMaxRaw = raw["salaryMax"] ?? raw["salary_max"];
@@ -415,9 +443,12 @@ function normalizeJobInput(
         ? raw["companyWebsite"]
         : typeof raw["company_website"] === "string"
           ? raw["company_website"]
-          : null,
+          : companyDomain
+            ? `https://${companyDomain}`
+            : null,
     firstSeenAt,
     lastSeenAt,
+    postedAt,
     isMidwest:
       typeof raw["isMidwest"] === "boolean"
         ? raw["isMidwest"]
@@ -430,21 +461,35 @@ async function ensureCompanyForJob(
   companyRepo: CompanyRepository,
   knownCompanyIds: Set<string>,
   knownDomains: Set<string>,
+  domainToCompanyId: Map<string, string>,
   job: Job,
   now: number
 ): Promise<boolean> {
   if (knownCompanyIds.has(job.companyId)) return false;
-  const domainFallback = `${sanitizeId("co", job.companyId)}.offline.local`;
-  let domain = domainFallback;
+  let websiteDomain = "";
   if (job.companyWebsite) {
     try {
-      domain = normalizeDomain(new URL(job.companyWebsite).hostname);
+      websiteDomain = normalizeDomain(new URL(job.companyWebsite).hostname);
     } catch {
-      domain = domainFallback;
+      websiteDomain = "";
     }
   }
+  if (websiteDomain) {
+    const existingId = domainToCompanyId.get(websiteDomain);
+    if (existingId) {
+      job.companyId = existingId;
+      return false;
+    }
+  }
+  const domainFallback = `${sanitizeId("co", job.companyId)}.offline.local`;
+  let domain = websiteDomain || domainFallback;
   if (knownDomains.has(domain)) {
-    domain = `${sanitizeId("co", job.companyId)}.offline.local`;
+    const existingId = domainToCompanyId.get(domain);
+    if (existingId) {
+      job.companyId = existingId;
+      return false;
+    }
+    domain = domainFallback;
   }
   await companyRepo.upsert({
     id: job.companyId,
@@ -461,6 +506,7 @@ async function ensureCompanyForJob(
   });
   knownCompanyIds.add(job.companyId);
   knownDomains.add(domain);
+  domainToCompanyId.set(domain, job.companyId);
   return true;
 }
 
@@ -474,10 +520,14 @@ export async function loadOfflineDataset(
 
   const knownCompanyIds = new Set<string>();
   const knownDomains = new Set<string>();
+  const domainToCompanyId = new Map<string, string>();
   let remoteDirectoryCount = 0;
   let curatedSeedCount = 0;
   let snapshotJobsLoaded = 0;
   let sqliteJobsLoaded = 0;
+  let publishedCompaniesLoaded = 0;
+  let publishedJobsLoaded = 0;
+  let contributionsLoaded = 0;
 
   // 1. Built-in verified remote-first directory snapshot (zero network)
   if (opts.includeBuiltInDirectory !== false) {
@@ -511,6 +561,7 @@ export async function loadOfflineDataset(
       });
       knownCompanyIds.add(id);
       knownDomains.add(domain);
+      domainToCompanyId.set(domain, id);
       remoteDirectoryCount += 1;
     }
   }
@@ -546,7 +597,107 @@ export async function loadOfflineDataset(
       });
       knownCompanyIds.add(id);
       knownDomains.add(domain);
+      domainToCompanyId.set(domain, id);
       curatedSeedCount += 1;
+    }
+  }
+
+  // 2b. Optional auto-discovered published Open Data NDJSON + community contributions
+  if (opts.includePublishedData !== false) {
+    const dataDir = opts.publishedDataDir ?? join(process.cwd(), "data");
+    const pubCompaniesPath = join(dataDir, "published", "companies.ndjson");
+    if (existsSync(pubCompaniesPath)) {
+      const fileStat = statSync(pubCompaniesPath);
+      if (fileStat.size <= MAX_SNAPSHOT_FILE_BYTES) {
+        const lines = readFileSync(pubCompaniesPath, "utf8").split(/\r?\n/);
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          try {
+            const rec = safeParseJsonRecord(JSON.parse(trimmed));
+            const company = normalizeCompanyInput(rec, now);
+            if (!company) continue;
+            if (knownDomains.has(company.domain) || knownCompanyIds.has(company.id)) continue;
+            await companyRepo.upsert(company);
+            knownCompanyIds.add(company.id);
+            knownDomains.add(company.domain);
+            domainToCompanyId.set(company.domain, company.id);
+            publishedCompaniesLoaded += 1;
+          } catch {
+            // Skip malformed NDJSON line gracefully in offline loader.
+          }
+        }
+      }
+    }
+
+    const pubJobsPath = join(dataDir, "published", "jobs.ndjson");
+    if (existsSync(pubJobsPath)) {
+      const fileStat = statSync(pubJobsPath);
+      if (fileStat.size <= MAX_SNAPSHOT_FILE_BYTES) {
+        const lines = readFileSync(pubJobsPath, "utf8").split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+          const trimmed = lines[i]?.trim() ?? "";
+          if (!trimmed) continue;
+          try {
+            const rec = safeParseJsonRecord(JSON.parse(trimmed));
+            if (typeof rec["status"] === "string" && rec["status"] !== "open") continue;
+            const job = normalizeJobInput(rec, i, now);
+            if (!job) continue;
+            await ensureCompanyForJob(companyRepo, knownCompanyIds, knownDomains, domainToCompanyId, job, now);
+            await jobRepo.upsert(job);
+            publishedJobsLoaded += 1;
+          } catch {
+            // Skip malformed NDJSON line gracefully in offline loader.
+          }
+        }
+      }
+    }
+
+    const contribCompaniesDir = join(dataDir, "contributions", "companies");
+    if (existsSync(contribCompaniesDir)) {
+      const files = readdirSync(contribCompaniesDir)
+        .filter((name) => name.endsWith(".json"))
+        .sort();
+      for (const file of files) {
+        const fullPath = join(contribCompaniesDir, file);
+        try {
+          const fileStat = statSync(fullPath);
+          if (!fileStat.isFile() || fileStat.size > MAX_CONTRIBUTION_FILE_BYTES) continue;
+          const rec = safeParseJsonRecord(JSON.parse(readFileSync(fullPath, "utf8")));
+          const company = normalizeCompanyInput(rec, now);
+          if (!company) continue;
+          if (knownDomains.has(company.domain) || knownCompanyIds.has(company.id)) continue;
+          await companyRepo.upsert(company);
+          knownCompanyIds.add(company.id);
+          knownDomains.add(company.domain);
+          domainToCompanyId.set(company.domain, company.id);
+          contributionsLoaded += 1;
+        } catch {
+          // Skip invalid contribution JSON gracefully in offline loader.
+        }
+      }
+    }
+
+    const contribJobsDir = join(dataDir, "contributions", "jobs");
+    if (existsSync(contribJobsDir)) {
+      const files = readdirSync(contribJobsDir)
+        .filter((name) => name.endsWith(".json"))
+        .sort();
+      for (let i = 0; i < files.length; i++) {
+        const fullPath = join(contribJobsDir, files[i]!);
+        try {
+          const fileStat = statSync(fullPath);
+          if (!fileStat.isFile() || fileStat.size > MAX_CONTRIBUTION_FILE_BYTES) continue;
+          const rec = safeParseJsonRecord(JSON.parse(readFileSync(fullPath, "utf8")));
+          const job = normalizeJobInput(rec, i, now);
+          if (!job) continue;
+          await ensureCompanyForJob(companyRepo, knownCompanyIds, knownDomains, domainToCompanyId, job, now);
+          await jobRepo.upsert(job);
+          contributionsLoaded += 1;
+        } catch {
+          // Skip invalid contribution JSON gracefully in offline loader.
+        }
+      }
     }
   }
 
@@ -578,13 +729,14 @@ export async function loadOfflineDataset(
       await companyRepo.upsert(company);
       knownCompanyIds.add(company.id);
       knownDomains.add(company.domain);
+      domainToCompanyId.set(company.domain, company.id);
     }
 
     for (let i = 0; i < rawJobs.length; i++) {
       const rec = safeParseJsonRecord(rawJobs[i]);
       const job = normalizeJobInput(rec, i, now);
       if (!job) continue;
-      await ensureCompanyForJob(companyRepo, knownCompanyIds, knownDomains, job, now);
+      await ensureCompanyForJob(companyRepo, knownCompanyIds, knownDomains, domainToCompanyId, job, now);
       await jobRepo.upsert(job);
       snapshotJobsLoaded += 1;
     }
@@ -611,6 +763,7 @@ export async function loadOfflineDataset(
           await companyRepo.upsert(company);
           knownCompanyIds.add(company.id);
           knownDomains.add(company.domain);
+          domainToCompanyId.set(company.domain, company.id);
         }
       }
 
@@ -621,7 +774,7 @@ export async function loadOfflineDataset(
         for (let i = 0; i < rows.length; i++) {
           const job = normalizeJobInput(rows[i] ?? {}, i, now);
           if (!job) continue;
-          await ensureCompanyForJob(companyRepo, knownCompanyIds, knownDomains, job, now);
+          await ensureCompanyForJob(companyRepo, knownCompanyIds, knownDomains, domainToCompanyId, job, now);
           await jobRepo.upsert(job);
           sqliteJobsLoaded += 1;
         }
@@ -648,6 +801,9 @@ export async function loadOfflineDataset(
       curatedSeedCount,
       snapshotJobsLoaded,
       sqliteJobsLoaded,
+      publishedCompaniesLoaded,
+      publishedJobsLoaded,
+      contributionsLoaded,
       rulSqliteReady,
       engine: RUL_SQLITE_ENGINE_HEADER,
     },
