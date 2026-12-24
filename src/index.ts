@@ -1,4 +1,5 @@
 import { renderDashboardHtml, type PublicDashboardStats } from "./ui/dashboard.js";
+import { renderOgCardSvg } from "./ui/og-card.js";
 import { renderAdminDashboardHtml, renderAdminLoginHtml } from "./ui/admin-dashboard.js";
 import { ID1Database } from "./db/types.js";
 import { statementBudget } from "./db/statement-budget.js";
@@ -329,6 +330,10 @@ export interface Env {
   LINK_CHECK_MAX_SUBREQUESTS?: string;
   JOB_STALE_DAYS?: string;
   REMOTE_DIRECTORY_ENABLED?: string;
+  /** Optional opt-in GA4 Measurement ID (G-XXXXXXXXXX). Unset renders zero scripts. */
+  GA4_MEASUREMENT_ID?: string;
+  /** Optional opt-in Google Search Console verification token. Unset renders zero meta tags. */
+  GOOGLE_SITE_VERIFICATION?: string;
   DISCOVERY_QUEUE?: {
     send(message: unknown): Promise<void>;
   };
@@ -1012,26 +1017,101 @@ export default {
       };
     });
 
+    // 0. Branded 1200x630 OpenGraph SVG card
+    if (path === "/og-image.svg" && request.method === "GET") {
+      let statsText = "Direct-hire US-Midwest & worldwide remote roles · Free MCP + Open Data";
+      try {
+        const stats = await loadPublicStats();
+        if (stats && stats.jobsCount > 0) {
+          statsText = `${stats.jobsCount.toLocaleString("en-US")} tech jobs · ${stats.companiesCount.toLocaleString("en-US")} companies · ${stats.midwestPercent}% Midwest priority`;
+        }
+      } catch {
+        // Use static tagline when stats cache/D1 is unavailable.
+      }
+      return new Response(
+        renderOgCardSvg({
+          title: "OffRadarJob — Direct-Hire & Remote Tech Jobs",
+          subtitle: "Verified employer & ATS links outside mainstream boards. No-login MCP & CC0/MIT Open Data.",
+          statsText,
+          badge: "OPEN DATA + NO-LOGIN MCP",
+          siteLabel: "jobs.ai-kit.net",
+        }),
+        {
+          headers: {
+            "Content-Type": "image/svg+xml; charset=utf-8",
+            "Cache-Control": "public, max-age=600",
+            "X-Content-Type-Options": "nosniff",
+          },
+        }
+      );
+    }
+
     // 1. Public Dashboard UI
     if (path === "/" || path === "/index.html") {
       let dashboardStats: PublicDashboardStats | null = null;
+      let jobsJsonLd: Record<string, unknown> | null = null;
       try {
-        dashboardStats = await loadPublicStats();
+        const [loadedStats, topJobsRes] = await Promise.all([
+          loadPublicStats().catch(() => null),
+          jobRepo.listPaged({ page: 1, limit: 15, techOnly: true }).catch(() => null),
+        ]);
+        dashboardStats = loadedStats;
+        if (topJobsRes && topJobsRes.items.length > 0) {
+          const publicOrigin = resolvePublicOrigin(url);
+          const itemListElement = topJobsRes.items
+            .filter((j) => j.status === "open" && j.applyTarget && j.applyType === "url")
+            .slice(0, 12)
+            .map((j, idx) => ({
+              "@type": "ListItem",
+              position: idx + 1,
+              item: {
+                "@type": "JobPosting",
+                title: j.title,
+                description: (j.descriptionSummary || `${j.title} at ${j.companyName || "Direct Employer"}`).slice(0, 300),
+                datePosted: new Date(j.postedAt ?? j.firstSeenAt).toISOString().slice(0, 10),
+                employmentType: (j.employmentType || "FULL_TIME").toUpperCase().replace(/-/g, "_"),
+                hiringOrganization: {
+                  "@type": "Organization",
+                  name: j.companyName || j.companyId,
+                  ...(j.companyWebsite ? { sameAs: j.companyWebsite } : {}),
+                },
+                ...(j.isRemote ? { jobLocationType: "TELECOMMUTE" } : {}),
+                url: j.applyTarget || publicOrigin,
+              },
+            }));
+          if (itemListElement.length > 0) {
+            jobsJsonLd = {
+              "@context": "https://schema.org",
+              "@type": "ItemList",
+              name: "Latest Verified Direct-Hire Tech Roles",
+              numberOfItems: itemListElement.length,
+              itemListElement,
+            };
+          }
+        }
       } catch (err) {
         console.warn("Dashboard SSR stats unavailable:", err);
       }
       const includeAdminLink = await viewerIsAdmin(request, env);
-      return new Response(renderDashboardHtml(dashboardStats, { includeAdminLink }), {
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "private, no-store",
-          Vary: "Cookie",
-          "X-Content-Type-Options": "nosniff",
-          "Referrer-Policy": "strict-origin-when-cross-origin",
-          "X-Frame-Options": "DENY",
-          Link: buildDiscoveryLinkHeader(),
-        },
-      });
+      return new Response(
+        renderDashboardHtml(dashboardStats, {
+          includeAdminLink,
+          ga4MeasurementId: env.GA4_MEASUREMENT_ID,
+          googleSiteVerification: env.GOOGLE_SITE_VERIFICATION,
+          jobsJsonLd,
+        }),
+        {
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "private, no-store",
+            Vary: "Cookie",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+            "X-Frame-Options": "DENY",
+            Link: buildDiscoveryLinkHeader(),
+          },
+        }
+      );
     }
 
     // 2. Admin Control Center UI
