@@ -411,7 +411,7 @@ function renderLinkedinMarkdown(
   });
 
   lines.push("");
-  lines.push(`**Market Snapshot:** ${insight.summaryLine}`);
+  lines.push(`**Market Snapshot:** ${escapeLinkedinText(insight.summaryLine)}`);
   const listEntries = Object.entries(insight.curatedListCounts);
   if (listEntries.length > 0) {
     lines.push(

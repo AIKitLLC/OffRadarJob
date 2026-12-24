@@ -453,4 +453,61 @@ describe("MCP generate_weekly_digest tool", () => {
     expect(body.result?.structuredContent?.["windowDays"]).toBe(14);
     expect(body.result?.structuredContent?.["selectedCount"]).toBe(1);
   });
+
+  it("exposes admin-authenticated GET /api/admin/community/weekly-digest and POST /api/admin/sync/public-data", async () => {
+    const adminSecret = ["test", "admin", "secret", "digest", "0123456789abcdef"].join("-");
+    const env = tgEnv({ DB: db, ADMIN_TOKEN: adminSecret });
+
+    const anonDigest = await worker.fetch(
+      new Request("https://jobs.ai-kit.net/api/admin/community/weekly-digest?days=7"),
+      env,
+      mockCtx
+    );
+    expect(anonDigest.status).toBe(401);
+
+    const adminDigest = await worker.fetch(
+      new Request("https://jobs.ai-kit.net/api/admin/community/weekly-digest?days=7&limit=5", {
+        headers: { "x-admin-token": adminSecret },
+      }),
+      env,
+      mockCtx
+    );
+    expect(adminDigest.status).toBe(200);
+    const digestBody = (await adminDigest.json()) as { windowDays: number; selectedCount: number };
+    expect(digestBody.windowDays).toBe(7);
+    expect(digestBody.selectedCount).toBe(1);
+
+    const anonSync = await worker.fetch(
+      new Request("https://jobs.ai-kit.net/api/admin/sync/public-data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ companies: [], jobs: [], dryRun: true }),
+      }),
+      env,
+      mockCtx
+    );
+    expect(anonSync.status).toBe(401);
+
+    const dryRunSync = await worker.fetch(
+      new Request("https://jobs.ai-kit.net/api/admin/sync/public-data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-token": adminSecret },
+        body: JSON.stringify({ companies: [], jobs: [], dryRun: true }),
+      }),
+      env,
+      mockCtx
+    );
+    expect(dryRunSync.status).toBe(200);
+
+    const asyncSync = await worker.fetch(
+      new Request("https://jobs.ai-kit.net/api/admin/sync/public-data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-token": adminSecret },
+        body: JSON.stringify({ companies: [], jobs: [] }),
+      }),
+      env,
+      mockCtx
+    );
+    expect(asyncSync.status).toBe(202);
+  });
 });
