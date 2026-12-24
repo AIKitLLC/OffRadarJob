@@ -92,6 +92,8 @@ import { JdRerankerService } from "./services/jd-reranker.js";
 import { DecisionApiService } from "./services/decision-api.js";
 import { CvTagCloudService } from "./services/cv-tag-cloud.js";
 import { handleCandidateMatchRoutes } from "./http/candidate-match-routes.js";
+import { handleCommunityRoutes } from "./http/community-routes.js";
+import { CURATED_LIST_SLUGS } from "./community/curated-lists.js";
 import { CandidateMatchService } from "./pipeline/candidate-match-service.js";
 import { LINK_CHECK_CRON, runLinkQualityCron } from "./services/link-quality-cron.js";
 import { runLinkCheckBatch } from "./services/link-checker.js";
@@ -928,9 +930,11 @@ export default {
     }
 
     if (path === "/sitemap.xml" && request.method === "GET") {
-      const xml = await getOrSetKvCache(env, "seo:sitemap:v2", 600, async () => {
+      const xml = await getOrSetKvCache(env, "seo:sitemap:v3", 600, async () => {
         const urls = [
           `${CANONICAL_SITE_URL}/`,
+          `${CANONICAL_SITE_URL}/lists`,
+          ...CURATED_LIST_SLUGS.map((slug) => `${CANONICAL_SITE_URL}/lists/${slug}`),
           `${CANONICAL_SITE_URL}/agents.html`,
           `${CANONICAL_SITE_URL}/?region=midwest`,
           `${CANONICAL_SITE_URL}/?region=west`,
@@ -1499,6 +1503,22 @@ export default {
         },
       });
     }
+
+    // 5e. Curated Public Job Lists (SSR HTML, JSON API, RSS 2.0 feeds)
+    const communityResponse = await handleCommunityRoutes({
+      request,
+      path,
+      origin: resolvePublicOrigin(url),
+      loadDataset: () =>
+        getOrSetKvCache(env, "community:lists:dataset:v1", 300, async () => {
+          const [jobs, companies] = await Promise.all([
+            jobRepo.list({ limit: 500, techOnly: false, includeRawContent: false }),
+            companyRepo.list(500),
+          ]);
+          return { jobs, companies };
+        }),
+    });
+    if (communityResponse) return communityResponse;
 
     // 6a. Telegram Bot Auth: Create or Poll Auth Session
     if (path === "/api/auth/telegram/session" && request.method === "GET") {
