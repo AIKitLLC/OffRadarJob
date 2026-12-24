@@ -1,5 +1,6 @@
 import { renderDashboardHtml, type PublicDashboardStats } from "./ui/dashboard.js";
 import { renderOgCardSvg } from "./ui/og-card.js";
+import { buildBrandIconsCatalogPayload } from "./ui/brand-icons.js";
 import { renderAdminDashboardHtml, renderAdminLoginHtml } from "./ui/admin-dashboard.js";
 import { ID1Database } from "./db/types.js";
 import { statementBudget } from "./db/statement-budget.js";
@@ -1474,6 +1475,17 @@ export default {
       });
     }
 
+    // 5c. Canonical Brand Icons & Project Logos Open Data API
+    if (path === "/api/brand-icons" && request.method === "GET") {
+      return Response.json(buildBrandIconsCatalogPayload(), {
+        headers: {
+          "Cache-Control": "public, max-age=3600",
+          "Access-Control-Allow-Origin": "*",
+          "X-Brand-Icons-Schema": "1",
+        },
+      });
+    }
+
     // 5d. Public Open Data Exports (read-only, no auth, PII stripped, bounded limits)
     if (path === "/api/public-data/manifest" && request.method === "GET") {
       const origin = resolvePublicOrigin(url);
@@ -1494,7 +1506,9 @@ export default {
             manifest: `${origin}/api/public-data/manifest`,
             jobsNdjson: `${origin}/api/public-data/jobs.ndjson`,
             companiesNdjson: `${origin}/api/public-data/companies.ndjson`,
+            brandIcons: `${origin}/api/brand-icons`,
           },
+          brandIconsUrl: `${origin}/api/brand-icons`,
           githubRepository: GITHUB_REPO_URL,
           contributionUrls: PUBLIC_DATA_CONTRIBUTION_URLS,
           engine: RUL_SQLITE_ENGINE_HEADER,

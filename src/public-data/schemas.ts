@@ -262,6 +262,8 @@ export const SourceRegistryEntrySchema = z
     maxAgeDays: z.number().int().positive().max(365).optional(),
     attribution: z.string().trim().min(1).max(240),
     homepageUrl: PublicUrlSchema,
+    logoId: z.string().trim().min(1).max(64).optional(),
+    accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
     notes: z.string().trim().max(400).optional(),
   })
   .strict();
@@ -530,6 +532,8 @@ export function buildJsonSchemas(): {
             maxAgeDays: { type: "integer", minimum: 1, maximum: 365 },
             attribution: { type: "string", minLength: 1, maxLength: 240 },
             homepageUrl: { type: "string", format: "uri", pattern: "^https?://" },
+            logoId: { type: "string", minLength: 1, maxLength: 64 },
+            accentColor: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
             notes: { type: "string", maxLength: 400 },
           },
         },

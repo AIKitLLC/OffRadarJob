@@ -10,6 +10,7 @@ import {
 } from "../utils/remote-classifier.js";
 
 import { CURATED_LIST_SLUGS } from "../community/curated-lists.js";
+import { renderProjectLogo, renderProjectStripHtml, renderUiIcon } from "../ui/brand-icons.js";
 
 export function buildDiscoveryLinkHeader(): string {
   return [
@@ -45,6 +46,7 @@ export function renderLlmsTxt(origin: string): string {
 
 ## Open Data Exports & GitHub Contributions (No Auth Required)
 - \`GET ${base}/api/public-data/manifest\` — Open data manifest JSON (schemaVersion, license, counts, endpoints, contribution URLs, engine).
+- \`GET ${base}/api/brand-icons\` — Canonical project logos, ATS badges, tech-stack icons, and UI micro-icons JSON catalog (schemaVersion 1).
 - \`GET ${base}/api/public-data/jobs.ndjson\` — Open jobs in canonical NDJSON (\`remote_scope\`, \`region\`, \`tech_only\`, \`limit\` 1..500, default 200; PII-free).
 - \`GET ${base}/api/public-data/companies.ndjson\` — Public companies in canonical NDJSON (\`region\`, \`limit\` 1..500, default 200; strips \`contactEmail\` and internal fields).
 - Curated Public Job Lists (HTML, JSON, RSS 2.0):
@@ -248,6 +250,12 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
           responses: { "200": { description: "Open data manifest JSON" } },
         },
       },
+      "/api/brand-icons": {
+        get: {
+          summary: "Canonical JSON catalog of project logos, ATS brand badges, tech-stack icons, and UI micro-icons",
+          responses: { "200": { description: "Brand icons catalog JSON" } },
+        },
+      },
       "/api/public-data/jobs.ndjson": {
         get: {
           summary: "Export open jobs as canonical NDJSON (PII-free, no auth required)",
@@ -343,47 +351,63 @@ export function renderAgentsHtml(origin: string): string {
     :root { --bg: #090d16; --card: #131b2e; --border: #1f2a44; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; }
     * { box-sizing: border-box; }
     body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; line-height: 1.6; }
-    main { max-width: 860px; margin: 0 auto; }
+    main { max-width: 900px; margin: 0 auto; }
     a { color: var(--accent); }
+    .hero-head { display: flex; align-items: center; gap: 14px; margin: 18px 0 8px; }
+    .brand-mark { width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: rgba(56,189,248,0.14); border: 1px solid rgba(56,189,248,0.4); box-shadow: 0 0 22px rgba(56,189,248,0.15); flex-shrink: 0; }
+    .project-strip { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 22px; }
+    .project-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--border); color: #e2e8f0; font-size: 12px; font-weight: 600; text-decoration: none; }
+    .project-pill:hover { border-color: rgba(56,189,248,0.6); }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin: 16px 0; }
+    .sec-head { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 1.2rem; }
+    .sec-icon { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: rgba(56,189,248,0.14); border: 1px solid rgba(56,189,248,0.3); color: #7dd3fc; flex-shrink: 0; }
     pre { background: #0b1120; border: 1px solid var(--border); border-radius: 8px; padding: 14px; overflow-x: auto; font-size: 13px; color: #bae6fd; }
     ul { padding-left: 20px; }
-    .btn { display: inline-block; padding: 8px 14px; border-radius: 8px; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.4); color: #7dd3fc; cursor: pointer; font-weight: 600; text-decoration: none; }
+    .btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 8px; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.4); color: #7dd3fc; cursor: pointer; font-weight: 600; text-decoration: none; font-size: 14px; }
     .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   </style>
 </head>
 <body>
   <main>
-    <p><a href="/" class="btn">&larr; Back to Job Board</a></p>
-    <h1>OffRadarJob for AI Agents &amp; MCP</h1>
+    <p style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+      <a href="/" class="btn">&larr; Back to Job Board</a>
+      <a href="/lists" class="btn">${renderUiIcon("layers", { size: 14 })}<span>Curated Lists</span></a>
+      <a href="/api/brand-icons" class="btn">${renderUiIcon("sparkles", { size: 14 })}<span>Brand Icons JSON</span></a>
+    </p>
+    <div class="hero-head">
+      <span class="brand-mark">${renderProjectLogo("offradarjob", { size: 24 })}</span>
+      <h1 style="margin:0;">OffRadarJob for AI Agents &amp; MCP</h1>
+    </div>
     <p style="color: var(--muted);">Stateless <strong>MCP 2026-07-28 Dual-Era</strong> endpoint + OpenAPI 3.1.0 + <code>${RUL_SQLITE_ENGINE_HEADER}</code> columnar analytics across US and all-type remote jobs.</p>
+    <div class="project-strip" aria-label="Ecosystem projects and open standards">${renderProjectStripHtml({ includeStack: true, includeSources: false })}</div>
 
     <section class="card" aria-labelledby="discovery-heading">
-      <h2 id="discovery-heading">Machine-Readable Discovery</h2>
+      <h2 id="discovery-heading" class="sec-head"><span class="sec-icon">${renderUiIcon("book-open", { size: 15 })}</span>Machine-Readable Discovery</h2>
       <ul>
         <li><a href="/.well-known/mcp/server-card.json">/.well-known/mcp/server-card.json</a> — MCP 2026-07-28 server card</li>
         <li><a href="/llms.txt">/llms.txt</a> — Compact agent guide</li>
         <li><a href="/llms-full.txt">/llms-full.txt</a> — Extended MCP &amp; remote taxonomy reference</li>
         <li><a href="/openapi.json">/openapi.json</a> — OpenAPI 3.1.0 specification</li>
+        <li><a href="/api/brand-icons">/api/brand-icons</a> — Canonical project logos, ATS badges, tech icons &amp; micro-icons JSON</li>
       </ul>
     </section>
 
     <section class="card" aria-labelledby="public-mcp-heading">
-      <h2 id="public-mcp-heading">No-Login Public Read-Only MCP Config</h2>
+      <h2 id="public-mcp-heading" class="sec-head"><span class="sec-icon" style="color:#6ee7b7;background:rgba(16,185,129,0.14);border-color:rgba(16,185,129,0.3);">${renderUiIcon("globe", { size: 15 })}</span>No-Login Public Read-Only MCP Config</h2>
       <p style="color: var(--muted);">Works immediately with zero token for <code>server/discover</code>, <code>search_jobs</code>, <code>get_job_details</code>, <code>list_companies</code>, <code>list_target_groups</code>, <code>get_realtime_jd_ranking_report</code>, <code>query_market_analytics</code>, and public <code>batch_execute</code>.</p>
       <pre id="mcp-public-cfg">${publicMcpConfig.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>
-      <button type="button" class="btn" onclick="navigator.clipboard?.writeText(document.getElementById('mcp-public-cfg').textContent).then(()=>{this.textContent='Copied!'})">Copy Public MCP Config</button>
+      <button type="button" class="btn" onclick="navigator.clipboard?.writeText(document.getElementById('mcp-public-cfg').textContent).then(()=>{this.innerHTML='Copied!'})">${renderUiIcon("copy", { size: 14 })}<span>Copy Public MCP Config</span></button>
     </section>
 
     <section class="card" aria-labelledby="mcp-config-heading">
-      <h2 id="mcp-config-heading">Authenticated MCP Client Config (Optional Bearer Token)</h2>
+      <h2 id="mcp-config-heading" class="sec-head"><span class="sec-icon" style="color:#c4b5fd;background:rgba(168,85,247,0.14);border-color:rgba(168,85,247,0.3);">${renderUiIcon("shield-check", { size: 15 })}</span>Authenticated MCP Client Config (Optional Bearer Token)</h2>
       <p style="color: var(--muted);">Add your token to unlock personal CV, profile, alert, subscription, and feedback tools.</p>
       <pre id="mcp-cfg">${mcpConfig.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>
-      <button type="button" class="btn" onclick="navigator.clipboard?.writeText(document.getElementById('mcp-cfg').textContent).then(()=>{this.textContent='Copied!'})">Copy MCP Config</button>
+      <button type="button" class="btn" onclick="navigator.clipboard?.writeText(document.getElementById('mcp-cfg').textContent).then(()=>{this.innerHTML='Copied!'})">${renderUiIcon("copy", { size: 14 })}<span>Copy MCP Config</span></button>
     </section>
 
     <section class="card" aria-labelledby="offline-mcp-heading">
-      <h2 id="offline-mcp-heading">100% Offline Local Stdio MCP + rul-sqlite WASM</h2>
+      <h2 id="offline-mcp-heading" class="sec-head"><span class="sec-icon" style="color:#fcd34d;background:rgba(245,158,11,0.14);border-color:rgba(245,158,11,0.3);">${renderUiIcon("terminal", { size: 15 })}</span>100% Offline Local Stdio MCP + rul-sqlite WASM</h2>
       <p style="color: var(--muted);">Run locally with zero network and zero login using vendored <code>${RUL_SQLITE_ENGINE_HEADER}</code>, built-in remote directory snapshot, and optional local JSON/SQLite snapshots.</p>
       <pre>npm run mcp:offline -- --info
 npm run mcp:offline -- --snapshot ./jobs.json
@@ -391,7 +415,7 @@ npm run mcp:offline -- --sqlite ./offradar.sqlite</pre>
     </section>
 
     <section class="card" aria-labelledby="curated-lists-heading">
-      <h2 id="curated-lists-heading">Curated Public Job Lists &amp; RSS 2.0 Feeds</h2>
+      <h2 id="curated-lists-heading" class="sec-head"><span class="sec-icon" style="color:#67e8f9;background:rgba(6,182,212,0.14);border-color:rgba(6,182,212,0.3);">${renderUiIcon("layers", { size: 15 })}</span>Curated Public Job Lists &amp; RSS 2.0 Feeds</h2>
       <p style="color: var(--muted);">Deterministic, valid-link, non-aggregator job collections with explainable inclusion reasons, HTML pages, JSON APIs, and RSS 2.0 feeds.</p>
       <ul>
         <li><a href="/lists">/lists</a> — Browse all curated public job lists</li>
@@ -401,21 +425,23 @@ npm run mcp:offline -- --sqlite ./offradar.sqlite</pre>
     </section>
 
     <section class="card" aria-labelledby="open-data-heading">
-      <h2 id="open-data-heading">Open Data &amp; Community Contributions</h2>
+      <h2 id="open-data-heading" class="sec-head"><span class="sec-icon" style="color:#6ee7b7;background:rgba(16,185,129,0.14);border-color:rgba(16,185,129,0.3);">${renderUiIcon("database", { size: 15 })}</span>Open Data &amp; Community Contributions</h2>
       <p style="color: var(--muted);">Free, permissive-license NDJSON exports with zero auth required. Direct employer links only; emails and internal tokens are stripped.</p>
       <ul>
         <li><a href="/api/public-data/manifest">/api/public-data/manifest</a> — Open Data manifest JSON</li>
         <li><a href="/api/public-data/jobs.ndjson">/api/public-data/jobs.ndjson</a> — Open jobs NDJSON feed (<code>limit=1..500</code>)</li>
         <li><a href="/api/public-data/companies.ndjson">/api/public-data/companies.ndjson</a> — Public companies NDJSON feed (<code>limit=1..500</code>)</li>
+        <li><a href="/api/brand-icons">/api/brand-icons</a> — Open project logos, ATS badges &amp; tech-stack icon dataset JSON</li>
         <li><a href="https://github.com/AIKitLLC/OffRadarJob/tree/main/data/published" target="_blank" rel="noopener noreferrer">data/published/*.ndjson</a> — In-repo published dataset on GitHub</li>
         <li><a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-job.yml" target="_blank" rel="noopener noreferrer">Submit a Job</a> — Open a structured GitHub issue</li>
         <li><a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-company.yml" target="_blank" rel="noopener noreferrer">Submit a Company</a> — Add a direct-hire employer</li>
         <li><a href="https://github.com/AIKitLLC/OffRadarJob/issues/new?template=submit-github-source.yml" target="_blank" rel="noopener noreferrer">Submit a GitHub Source</a> — Propose a permissive-license open dataset</li>
       </ul>
+      <div class="project-strip" style="margin-bottom:0;" aria-label="Open-data GitHub source projects">${renderProjectStripHtml({ includeStack: false, includeSources: true })}</div>
     </section>
 
     <section class="card" aria-labelledby="curl-heading">
-      <h2 id="curl-heading">Public REST Recipes (No Auth)</h2>
+      <h2 id="curl-heading" class="sec-head"><span class="sec-icon">${renderUiIcon("code", { size: 15 })}</span>Public REST Recipes (No Auth)</h2>
       <pre>curl "${base}/api/jobs?remote_scope=worldwide&amp;paged=true&amp;limit=10"
 curl "${base}/api/jobs?remote_scope=all_remote&amp;employment_type=contract&amp;tech_only=false"
 curl "${base}/api/analytics/market?remote_scope=all_remote"
@@ -423,6 +449,7 @@ curl "${base}/api/lists"
 curl "${base}/api/lists/midwest-gems"
 curl "${base}/lists/worldwide-remote/feed.xml"
 curl "${base}/api/public-data/manifest"
+curl "${base}/api/brand-icons"
 curl "${base}/api/public-data/jobs.ndjson?remote_scope=worldwide&amp;limit=50"
 curl "${base}/api/public-data/companies.ndjson?region=remote&amp;limit=50"</pre>
     </section>

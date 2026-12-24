@@ -73,7 +73,11 @@ export function renderOgCardSvg(input: OgCardInput): string {
 
   const statsPill = statsText
     ? `<rect x="72" y="486" width="1056" height="64" rx="14" fill="#0f172a" stroke="#1e293b" stroke-width="2"/>
-  <text x="98" y="527" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="23" font-weight="600" fill="#38bdf8">${statsText}</text>`
+  <g transform="translate(96, 504)" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="14" cy="14" r="10"/>
+    <path d="M14 9v5l3.5 2"/>
+  </g>
+  <text x="136" y="527" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="23" font-weight="600" fill="#38bdf8">${statsText}</text>`
     : "";
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -93,8 +97,15 @@ export function renderOgCardSvg(input: OgCardInput): string {
   <rect x="0" y="0" width="1200" height="10" fill="url(#accent)"/>
   <circle cx="1090" cy="140" r="180" fill="#38bdf8" fill-opacity="0.06"/>
   <circle cx="1020" cy="520" r="220" fill="#a855f7" fill-opacity="0.06"/>
-  <rect x="72" y="88" width="360" height="44" rx="22" fill="#0ea5e9" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.5"/>
-  <text x="96" y="117" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" letter-spacing="1.2" fill="#7dd3fc">${badge}</text>
+  <rect x="72" y="84" width="48" height="48" rx="14" fill="#0ea5e9" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.8"/>
+  <g transform="translate(84, 96)" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/>
+    <circle cx="12" cy="12" r="5"/>
+    <path d="M12 12l5.5-5.5"/>
+    <circle cx="12" cy="12" r="1.6" fill="#38bdf8" stroke="none"/>
+  </g>
+  <rect x="134" y="86" width="356" height="44" rx="22" fill="#0ea5e9" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.5"/>
+  <text x="158" y="115" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" letter-spacing="1.2" fill="#7dd3fc">${badge}</text>
   <text x="1128" y="117" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="600" fill="#cbd5e1">${siteLabel}</text>
   ${titleSvg}
   ${subtitleSvg}
