@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "format": "offradar-open-data/v1",
-  "generatedAt": "2026-12-24T13:53:49.394Z",
+  "generatedAt": "2026-12-24T15:38:45.935Z",
   "repository": "https://github.com/AIKitLLC/OffRadarJob",
   "license": "Per-record permissive SPDX (CC0-1.0 / MIT / Apache-2.0 / BSD / ISC / Unlicense / CC-BY-4.0)",
   "allowedLicenses": [
@@ -17,27 +17,27 @@
   "files": {
     "companies": {
       "path": "data/published/companies.ndjson",
-      "sha256": "be672cc3d0198429b885faed3cf0b842ad678f6846a51a32c8193a55b740228b",
-      "bytes": 771249,
-      "count": 1007
+      "sha256": "77b22fb33c2c17b3fbd04c5781573e4376f131f361bcd9263bef886813b1b283",
+      "bytes": 989704,
+      "count": 1304
     },
     "jobs": {
       "path": "data/published/jobs.ndjson",
-      "sha256": "8aedf4014a3934f6aa7d8f7673b646d8b06dedd7f35b41fd861cfcff78caa1e9",
-      "bytes": 880813,
-      "count": 859
+      "sha256": "2de00d3c1b14eca0de87e9d9e72d373b0f1a2015495763fa435eb9bc8a9b2022",
+      "bytes": 1495352,
+      "count": 1509
     }
   },
   "counts": {
-    "companies": 1007,
-    "jobs": 859,
+    "companies": 1304,
+    "jobs": 1509,
     "contributions": {
       "companies": 0,
       "jobs": 0
     },
     "prunedStaleJobs": 179,
-    "deduplicatedJobs": 67,
-    "deduplicatedCompanies": 42
+    "deduplicatedJobs": 230,
+    "deduplicatedCompanies": 45
   },
   "bySource": {
     "awesome-italia-remote": {
@@ -46,7 +46,7 @@
       "license": "MIT"
     },
     "awesome-remote-job": {
-      "companies": 225,
+      "companies": 224,
       "jobs": 0,
       "license": "CC0-1.0"
     },
@@ -76,8 +76,8 @@
       "license": "MIT"
     },
     "offradarjob-live-api": {
-      "companies": 99,
-      "jobs": 79,
+      "companies": 397,
+      "jobs": 729,
       "license": "MIT"
     },
     "remote-jobs-germany": {
@@ -98,29 +98,30 @@
   },
   "byLicense": {
     "CC0-1.0": {
-      "companies": 225,
+      "companies": 224,
       "jobs": 0
     },
     "MIT": {
-      "companies": 782,
-      "jobs": 859
+      "companies": 1080,
+      "jobs": 1509
     }
   },
   "byRemoteScope": {
     "americas": 2,
-    "apac": 2,
-    "emea_eu": 1,
-    "hybrid": 122,
-    "onsite": 676,
+    "apac": 3,
+    "emea_eu": 4,
+    "hybrid": 233,
+    "onsite": 883,
     "timezone_bound": 2,
-    "us_only": 10,
-    "worldwide": 44
+    "us_only": 72,
+    "worldwide": 310
   },
   "byEmploymentType": {
-    "contract": 7,
-    "full-time": 104,
-    "internship": 716,
-    "other": 32
+    "contract": 32,
+    "full-time": 693,
+    "internship": 741,
+    "other": 32,
+    "part-time": 11
   },
   "policy": {
     "maxJobAgeDays": 90,

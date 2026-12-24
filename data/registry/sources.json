@@ -215,11 +215,11 @@
       "licenseVerifiedAt": "2026-12-24",
       "defaultBranch": "main",
       "endpoint": "https://jobs.ai-kit.net",
-      "maxRecords": 200,
+      "maxRecords": 900,
       "maxAgeDays": 90,
       "attribution": "OffRadarJob first-party public API (MIT)",
       "homepageUrl": "https://jobs.ai-kit.net",
-      "notes": "Strips company contactEmail, runs nonJobReason(), strips HTML and tracking params."
+      "notes": "Paginates bounded cohorts (worldwide, all_remote, midwest, senior, new_grad, contract) and multiple company pages. Strips contactEmail, runs nonJobReason(), strips HTML and tracking params."
     }
   ]
 }
