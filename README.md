@@ -76,7 +76,7 @@ OffRadarJob publishes deterministic, permissive-licensed job and company dataset
   - [`NEW-GRAD-AND-INTERN.md`](data/lists/NEW-GRAD-AND-INTERN.md) — internships, co-ops, and new-grad positions
   - [`CONTRACT-AND-ASYNC.md`](data/lists/CONTRACT-AND-ASYNC.md) — contract, freelance, and async-friendly roles
 - **In-Repo Open Data (`data/published/`)**: `companies.ndjson`, `jobs.ndjson`, and `manifest.json` (SHA-256 checksums, source/license/scope breakdowns, staleness pruning, zero PII). Refreshed daily via PR by `.github/workflows/public-data-sync.yml` from verified sources in `data/registry/sources.json` (including multi-cohort `offradar_public_api` pagination) plus merged entries in `data/contributions/`.
-- **Curated `/lists` Hub, RSS & JSON Feeds (Issue #34)**: Live curated list pages with OpenGraph metadata and machine-readable syndication at `/lists`, `/lists/<slug>`, `/lists/<slug>.rss`, and `/lists/<slug>.json`.
+- **Curated `/lists` Hub, RSS & JSON Feeds (Issue #34)**: Live curated list pages with OpenGraph metadata and machine-readable syndication at `/lists`, `/lists/<slug>`, `/lists/<slug>/feed.xml`, `/api/lists`, and `/api/lists/<slug>`.
 - **Weekly Community Digest (Issue #38)**: Deterministic LinkedIn Markdown, Telegram HTML/Markdown, and `rul-sqlite`-backed hiring insight summaries (available via the `generate_weekly_digest` MCP tool).
 - **Public Read-Only Endpoints (no auth required)**:
   - `GET /api/public-data/manifest` — dataset metadata, counts, license summary, checksums, and contribution links.
