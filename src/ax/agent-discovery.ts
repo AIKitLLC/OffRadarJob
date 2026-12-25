@@ -50,6 +50,8 @@ export function renderLlmsTxt(origin: string): string {
 - \`GET ${base}/api/brand-icons\` — Canonical project logos, ATS badges, tech-stack icons, and UI micro-icons JSON catalog (schemaVersion 1).
 - \`GET ${base}/badge/list/{slug}.svg\` — Dynamic SVG freshness SLA badge for a curated list.
 - \`GET ${base}/badge/source/{id}.svg\` — Dynamic SVG freshness & trust SLA badge for an open-data source.
+- \`GET ${base}/api/channels\` — Catalog of zero-auth official job-channel API connectors (Greenhouse, Lever, Ashby, Remotive, Arbeitnow, Jobicy, Himalayas).
+- \`GET ${base}/api/channels/{id}/jobs\` — Read live jobs from an official ATS/remote feed channel (\`board\`, \`limit\` 1..50, \`search\`).
 - \`GET ${base}/api/public-data/jobs.ndjson\` — Open jobs in canonical NDJSON (\`remote_scope\`, \`region\`, \`tech_only\`, \`limit\` 1..500, default 200; PII-free).
 - \`GET ${base}/api/public-data/companies.ndjson\` — Public companies in canonical NDJSON (\`region\`, \`limit\` 1..500, default 200; strips \`contactEmail\` and internal fields).
 - Curated Public Job Lists (HTML, JSON, RSS 2.0):
@@ -67,8 +69,8 @@ export function renderLlmsTxt(origin: string): string {
 ## MCP 2026-07-28 2-Call Recipe (No Login Needed for Public Read-Only Tools)
 Endpoint: \`POST ${base}/mcp\` with header \`MCP-Protocol-Version: 2026-07-28\`.
 
-- **Public read-only (no auth required)**: \`initialize\`, \`server/discover\`, \`tools/list\`, \`prompts/list\`, \`prompts/get\`, \`search_jobs\`, \`get_job_details\`, \`list_companies\`, \`list_target_groups\`, \`get_realtime_jd_ranking_report\`, \`query_market_analytics\`, and \`batch_execute\` when every sub-call is public read-only.
-- **Personal / write tools (optional \`Authorization: Bearer orp_...\`)**: CV management, candidate profiles, filters, alerts, subscriptions, and feedback. Invalid credentials fail closed with \`401\`.
+- **Public read-only (no auth required)**: \`initialize\`, \`server/discover\`, \`tools/list\`, \`prompts/list\`, \`prompts/get\`, \`search_jobs\`, \`get_job_details\`, \`list_companies\`, \`list_target_groups\`, \`get_realtime_jd_ranking_report\`, \`query_market_analytics\`, \`generate_weekly_digest\`, \`list_job_channels\`, \`read_job_channel\`, \`preview_linkedin_post\`, and \`batch_execute\` when every sub-call is public read-only.
+- **Personal / write tools (optional \`Authorization: Bearer orp_...\`)**: CV management, candidate profiles, filters, alerts, subscriptions, feedback, \`sync_job_channel\`, and \`publish_linkedin_post\`. Invalid credentials fail closed with \`401\`.
 
 1. Discover tools statelessly (no \`initialize\` required):
    \`{"jsonrpc":"2.0","id":1,"method":"server/discover"}\`
@@ -277,6 +279,24 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
           summary: "Dynamic SVG freshness & trust SLA badge for an open-data source",
           parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
           responses: { "200": { description: "SVG source trust badge" }, "404": { description: "Unknown source id" } },
+        },
+      },
+      "/api/channels": {
+        get: {
+          summary: "Catalog of zero-auth official job-channel API connectors",
+          responses: { "200": { description: "Job channels catalog JSON" } },
+        },
+      },
+      "/api/channels/{id}/jobs": {
+        get: {
+          summary: "Read live direct-hire jobs from an official ATS or remote-feed API channel",
+          parameters: [
+            { name: "id", in: "path", required: true, schema: { type: "string", enum: ["greenhouse", "lever", "ashby", "remotive", "arbeitnow", "jobicy", "himalayas"] } },
+            { name: "board", in: "query", schema: { type: "string" } },
+            { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 50 } },
+            { name: "search", in: "query", schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "Normalized channel jobs JSON" } },
         },
       },
       "/api/public-data/jobs.ndjson": {
