@@ -70,7 +70,7 @@ export function renderLlmsTxt(origin: string): string {
 Endpoint: \`POST ${base}/mcp\` with header \`MCP-Protocol-Version: 2026-07-28\`.
 
 - **Public read-only (no auth required)**: \`initialize\`, \`server/discover\`, \`tools/list\`, \`prompts/list\`, \`prompts/get\`, \`search_jobs\`, \`get_job_details\`, \`list_companies\`, \`list_target_groups\`, \`get_realtime_jd_ranking_report\`, \`query_market_analytics\`, \`generate_weekly_digest\`, \`list_job_channels\`, \`read_job_channel\`, \`preview_linkedin_post\`, and \`batch_execute\` when every sub-call is public read-only.
-- **Personal / write tools (optional \`Authorization: Bearer orp_...\`)**: CV management, candidate profiles, filters, alerts, subscriptions, feedback, \`sync_job_channel\`, and \`publish_linkedin_post\`. Invalid credentials fail closed with \`401\`.
+- **Personal / write tools (optional \`Authorization: Bearer orp_...\`)**: CV management, candidate profiles, filters, alerts, subscriptions, feedback, \`sync_job_channel\`, \`publish_linkedin_post\`, \`studio_mcp_status\`, and \`studio_mcp_call\`. Invalid credentials fail closed with \`401\`.
 
 1. Discover tools statelessly (no \`initialize\` required):
    \`{"jsonrpc":"2.0","id":1,"method":"server/discover"}\`
@@ -106,11 +106,11 @@ export function renderLlmsFullTxt(origin: string): string {
 - Pass \`compact: true\` to omit JSON indentation and duplicate \`structuredContent\`.
 - \`batch_execute\` supports 1..16 calls per round-trip with per-item error isolation and fail-closed \`read_only: true\`.
 
-### All 18 MCP Tools
-- Public read-only (no login required): \`search_jobs\`, \`get_job_details\`, \`list_companies\`, \`list_target_groups\`, \`get_realtime_jd_ranking_report\`, \`query_market_analytics\`.
-- Authenticated read-only (Bearer token required): \`list_user_cvs\`, \`tailor_cv_for_job\`, \`get_daily_digest\`, \`rank_jobs_for_profile\`, \`list_new_match_alerts\`.
-- Mutating (Bearer token required): \`save_cv_version\`, \`submit_llm_feedback\`, \`manage_job_subscription\`, \`optimize_cv_with_decision_api\`, \`save_candidate_profile\`, \`save_job_filter\`.
-- Orchestration: \`batch_execute\` (anonymous allowed only when every sub-call is in the public read-only set).
+### All 26 MCP Tools
+- Public read-only (no login required, 10): \`search_jobs\`, \`get_job_details\`, \`list_companies\`, \`list_target_groups\`, \`get_realtime_jd_ranking_report\`, \`query_market_analytics\`, \`generate_weekly_digest\`, \`list_job_channels\`, \`read_job_channel\`, \`preview_linkedin_post\`.
+- Authenticated read-only (Bearer token required, 6): \`list_user_cvs\`, \`tailor_cv_for_job\`, \`get_daily_digest\`, \`rank_jobs_for_profile\`, \`list_new_match_alerts\`, \`studio_mcp_status\`.
+- Mutating / integration (Bearer token required, 9): \`save_cv_version\`, \`submit_llm_feedback\`, \`manage_job_subscription\`, \`optimize_cv_with_decision_api\`, \`save_candidate_profile\`, \`save_job_filter\`, \`sync_job_channel\`, \`publish_linkedin_post\`, \`studio_mcp_call\`.
+- Orchestration (1): \`batch_execute\` (anonymous allowed only when every sub-call is in the public read-only set).
 
 ### Remote Work Taxonomy
 - \`all_remote\`: Any remote or hybrid role.
@@ -447,6 +447,34 @@ export function renderAgentsHtml(origin: string): string {
       <p style="color: var(--muted);">Add your token to unlock personal CV, profile, alert, subscription, and feedback tools.</p>
       <pre id="mcp-cfg">${mcpConfig.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>
       <button type="button" class="btn" onclick="navigator.clipboard?.writeText(document.getElementById('mcp-cfg').textContent).then(()=>{this.innerHTML='Copied!'})">${renderUiIcon("copy", { size: 14 })}<span>Copy MCP Config</span></button>
+    </section>
+
+    <section class="card" aria-labelledby="studio-mcp-heading">
+      <h2 id="studio-mcp-heading" class="sec-head"><span class="sec-icon" style="color:#f472b6;background:rgba(244,114,182,0.14);border-color:rgba(244,114,182,0.3);">${renderUiIcon("server", { size: 15 })}</span>AI Kit Studio MCP Direct Bridge (Bidirectional)</h2>
+      <p style="color: var(--muted);">Connect AI Kit Studio directly to OffRadarJob&rsquo;s stateless public MCP endpoint, and invoke Studio MCP tools back from OffRadarJob via SSRF-safe Streamable HTTP JSON-RPC 2.0 (fail-closed, <code>dryRun: true</code> default for writes).</p>
+      <p style="color: var(--muted);margin-bottom:6px;"><strong>Inbound (AI Kit Studio &rarr; OffRadarJob MCP Registry):</strong></p>
+      <pre id="studio-mcp-cfg">${JSON.stringify(
+        {
+          url: `${base}/mcp`,
+          name: "OffRadarJob Public MCP",
+          transportType: "HTTP",
+          authentication: {
+            headers: {
+              "MCP-Protocol-Version": "2026-07-28",
+            },
+          },
+        },
+        null,
+        2
+      ).replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>
+      <p style="color: var(--muted);margin-bottom:6px;"><strong>Outbound (OffRadarJob &rarr; AI Kit Studio MCP, Admin / Bearer Required):</strong></p>
+      <ul>
+        <li><code>GET /api/admin/studio-mcp/status</code> &amp; MCP tool <code>studio_mcp_status</code> — Readiness check (zero secret exposure)</li>
+        <li><code>POST /api/admin/studio-mcp/discover</code> — Run <code>studio_get_started</code> or <code>studio_search</code></li>
+        <li><code>POST /api/admin/studio-mcp/call</code> &amp; MCP tool <code>studio_mcp_call</code> — Invoke Studio tools (<code>confirmWrite: true</code> required when <code>dryRun: false</code>)</li>
+        <li><code>POST /api/admin/studio-mcp/checkpoint</code> — Upload scrubbed checkpoints to Studio Knowledge Base</li>
+      </ul>
+      <button type="button" class="btn" onclick="navigator.clipboard?.writeText(document.getElementById('studio-mcp-cfg').textContent).then(()=>{this.innerHTML='Copied!'})">${renderUiIcon("copy", { size: 14 })}<span>Copy Studio Registry JSON</span></button>
     </section>
 
     <section class="card" aria-labelledby="offline-mcp-heading">

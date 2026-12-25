@@ -14,6 +14,12 @@ import {
   publishLinkedInPost,
   type LinkedInCohort,
 } from "./marketing/linkedin-publisher.js";
+import {
+  callStudioMcp,
+  getStudioMcpStatus,
+  pushCheckpointToStudioMcp,
+  type StudioMcpConfig,
+} from "./integrations/aikit-studio-mcp-client.js";
 import { renderAdminDashboardHtml, renderAdminLoginHtml } from "./ui/admin-dashboard.js";
 import { ID1Database } from "./db/types.js";
 import { statementBudget } from "./db/statement-budget.js";
@@ -356,6 +362,14 @@ export interface Env {
   LINKEDIN_PUBLISH_ENABLED?: string;
   /** Optional LinkedIn-Version header (YYYYMM, defaults to 202505). */
   LINKEDIN_API_VERSION?: string;
+  /** Optional AI Kit Studio MCP endpoint URL (HTTPS only, SSRF-guarded). */
+  AIKIT_STUDIO_MCP_URL?: string;
+  /** Optional AI Kit Studio MCP Bearer token (secret). Unset keeps bridge fail-closed. */
+  AIKIT_STUDIO_MCP_TOKEN?: string;
+  /** "true" enables live outbound calls to AI Kit Studio MCP when URL + token are set. */
+  AIKIT_STUDIO_MCP_ENABLED?: string;
+  /** Optional default AI Kit Studio Knowledge Base ID for checkpoint uploads (default 22). */
+  AIKIT_STUDIO_KB_ID?: string;
   DISCOVERY_QUEUE?: {
     send(message: unknown): Promise<void>;
   };
@@ -370,6 +384,19 @@ export interface Env {
   };
   DLQ?: {
     send(message: unknown): Promise<void>;
+  };
+}
+
+function buildStudioMcpConfig(env: Env): StudioMcpConfig {
+  const parsedKbId =
+    typeof env.AIKIT_STUDIO_KB_ID === "string" && /^\d+$/.test(env.AIKIT_STUDIO_KB_ID.trim())
+      ? Number.parseInt(env.AIKIT_STUDIO_KB_ID.trim(), 10)
+      : undefined;
+  return {
+    serverUrl: env.AIKIT_STUDIO_MCP_URL,
+    apiToken: env.AIKIT_STUDIO_MCP_TOKEN,
+    enabled: env.AIKIT_STUDIO_MCP_ENABLED === "true",
+    defaultKnowledgeBaseId: parsedKbId && parsedKbId > 0 ? parsedKbId : undefined,
   };
 }
 
@@ -902,6 +929,7 @@ export default {
           apiVersion: env.LINKEDIN_API_VERSION,
         },
         cacheKv: env.CACHE,
+        studioMcp: buildStudioMcpConfig(env),
       }
     );
 
@@ -4020,7 +4048,133 @@ export default {
       return Response.json(result, { status: httpStatus });
     }
 
-    // 15f. Admin API: Bidirectional GitHub Public Data -> D1 Sync (Bounded)
+    // 15e-4. Admin API: Direct AI Kit Studio MCP Bridge (fail-closed, SSRF-safe, dryRun default true for writes)
+    if (path === "/api/admin/studio-mcp/status" && request.method === "GET") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      return Response.json(getStudioMcpStatus(buildStudioMcpConfig(env)), {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
+    if (path === "/api/admin/studio-mcp/discover" && request.method === "POST") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const parsedBody = await readJsonBody<{
+        query?: string;
+        limit?: number;
+        dryRun?: boolean;
+      }>(request);
+      if (!parsedBody.ok) return parsedBody.response;
+      const body = parsedBody.data;
+      const query = typeof body.query === "string" ? body.query.trim() : "";
+      const limit =
+        typeof body.limit === "number" && Number.isFinite(body.limit)
+          ? Math.min(Math.max(1, Math.trunc(body.limit)), 25)
+          : undefined;
+      const result = await callStudioMcp({
+        config: buildStudioMcpConfig(env),
+        method: "tools/call",
+        toolName: query ? "studio_search" : "studio_get_started",
+        toolArguments: query
+          ? limit !== undefined
+            ? { query, limit }
+            : { query }
+          : {},
+        dryRun: body.dryRun === true,
+      });
+      const httpStatus =
+        result.status === "OK" || result.status === "DRY_RUN_READY"
+          ? 200
+          : result.status === "VALIDATION_FAILED"
+            ? 400
+            : result.status === "NOT_CONFIGURED" || result.status === "CONFIRMATION_REQUIRED"
+              ? 412
+              : 502;
+      return Response.json(result, {
+        status: httpStatus,
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
+    if (path === "/api/admin/studio-mcp/call" && request.method === "POST") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const parsedBody = await readJsonBody<{
+        method?: "tools/list" | "tools/call";
+        toolName?: string;
+        arguments?: Record<string, unknown>;
+        dryRun?: boolean;
+        confirmWrite?: boolean;
+      }>(request);
+      if (!parsedBody.ok) return parsedBody.response;
+      const body = parsedBody.data;
+      const method = body.method ?? "tools/call";
+      if (method !== "tools/list" && method !== "tools/call") {
+        return Response.json({ error: "Invalid method; allowed: tools/list, tools/call" }, { status: 400 });
+      }
+      if (method === "tools/call" && (typeof body.toolName !== "string" || !body.toolName.trim())) {
+        return Response.json({ error: "Missing 'toolName' for tools/call" }, { status: 400 });
+      }
+      const result = await callStudioMcp({
+        config: buildStudioMcpConfig(env),
+        method,
+        toolName: body.toolName,
+        toolArguments: body.arguments,
+        dryRun: body.dryRun !== false,
+        confirmWrite: body.confirmWrite === true,
+      });
+      const httpStatus =
+        result.status === "OK" || result.status === "DRY_RUN_READY"
+          ? 200
+          : result.status === "VALIDATION_FAILED"
+            ? 400
+            : result.status === "NOT_CONFIGURED" || result.status === "CONFIRMATION_REQUIRED"
+              ? 412
+              : 502;
+      return Response.json(result, {
+        status: httpStatus,
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
+    if (path === "/api/admin/studio-mcp/checkpoint" && request.method === "POST") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const parsedBody = await readJsonBody<{
+        knowledgeBaseId?: number;
+        name?: string;
+        content?: string;
+        dryRun?: boolean;
+        confirmWrite?: boolean;
+      }>(request);
+      if (!parsedBody.ok) return parsedBody.response;
+      const body = parsedBody.data;
+      const result = await pushCheckpointToStudioMcp({
+        config: buildStudioMcpConfig(env),
+        knowledgeBaseId: body.knowledgeBaseId,
+        name: typeof body.name === "string" ? body.name : "",
+        content: typeof body.content === "string" ? body.content : "",
+        dryRun: body.dryRun !== false,
+        confirmWrite: body.confirmWrite === true,
+      });
+      const httpStatus =
+        result.status === "OK" || result.status === "DRY_RUN_READY"
+          ? 200
+          : result.status === "VALIDATION_FAILED"
+            ? 400
+            : result.status === "NOT_CONFIGURED" || result.status === "CONFIRMATION_REQUIRED"
+              ? 412
+              : 502;
+      return Response.json(result, {
+        status: httpStatus,
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
     if (path === "/api/admin/sync/public-data" && request.method === "POST") {
       if (!(await isAuthorized(request, url, env))) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
