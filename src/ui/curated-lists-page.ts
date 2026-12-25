@@ -389,6 +389,7 @@ export function renderCuratedListsIndexHtml(
           <a class="btn" href="${escapeHtml(detailHref)}">${renderUiIcon("arrow-up-right", { size: 14 })}<span>Browse List</span></a>
           <a class="btn btn-subtle" href="${escapeHtml(feedHref)}">${renderUiIcon("rss", { size: 13 })}<span>RSS Feed</span></a>
           <a class="btn btn-subtle" href="${escapeHtml(jsonHref)}">${renderUiIcon("code", { size: 13 })}<span>JSON</span></a>
+          <a class="btn btn-subtle" href="${escapeHtml(`/badge/list/${encodeURIComponent(summary.slug)}.svg`)}">${renderUiIcon("shield-check", { size: 13 })}<span>Badge</span></a>
         </div>
       </article>`;
     })

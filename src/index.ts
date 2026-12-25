@@ -1,6 +1,8 @@
 import { renderDashboardHtml, type PublicDashboardStats } from "./ui/dashboard.js";
 import { renderOgCardSvg } from "./ui/og-card.js";
 import { buildBrandIconsCatalogPayload } from "./ui/brand-icons.js";
+import { classifyFreshnessSla, renderFreshnessBadgeSvg } from "./ui/freshness-badge.js";
+import { SOURCE_TRUST_SNAPSHOT } from "./public-data/source-trust-snapshot.js";
 import { renderAdminDashboardHtml, renderAdminLoginHtml } from "./ui/admin-dashboard.js";
 import { ID1Database } from "./db/types.js";
 import { statementBudget } from "./db/statement-budget.js";
@@ -1486,6 +1488,60 @@ export default {
       });
     }
 
+    // 5c-2. Source Freshness SLA SVG Badge: GET /badge/source/:id.svg
+    if (path.startsWith("/badge/source/") && request.method === "GET") {
+      const m = path.match(/^\/badge\/source\/([^/]+)\.svg$/);
+      let sourceId = "";
+      if (m?.[1]) {
+        try {
+          sourceId = decodeURIComponent(m[1]);
+        } catch {
+          sourceId = "";
+        }
+      }
+      const record = sourceId
+        ? SOURCE_TRUST_SNAPSHOT.sources.find((s) => s.sourceId === sourceId)
+        : undefined;
+      if (!record) {
+        return new Response("Source badge not found", {
+          status: 404,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      }
+      const sla = classifyFreshnessSla(record.pushedAt ?? record.licenseVerifiedAt);
+      const badgeColor =
+        record.status === "ARCHIVED" || record.status === "UNREACHABLE" ? "#dc2626" : sla.color;
+      const value = `${record.license} · ${record.status} · ${sla.text}`;
+      const svg = renderFreshnessBadgeSvg({
+        label: record.sourceId,
+        value,
+        color: badgeColor,
+        ariaLabel: `${record.name}: ${value}`,
+      });
+      return new Response(svg, {
+        headers: {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=600",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+
+    // 5c-3. Source Trust Snapshot Open Data API: GET /api/public-data/source-trust.json
+    if (path === "/api/public-data/source-trust.json" && request.method === "GET") {
+      return Response.json(SOURCE_TRUST_SNAPSHOT, {
+        headers: {
+          "Cache-Control": "public, max-age=1800",
+          "Access-Control-Allow-Origin": "*",
+          "X-Source-Trust-Format": "offradar-source-trust/v1",
+        },
+      });
+    }
+
     // 5d. Public Open Data Exports (read-only, no auth, PII stripped, bounded limits)
     if (path === "/api/public-data/manifest" && request.method === "GET") {
       const origin = resolvePublicOrigin(url);
@@ -1507,8 +1563,10 @@ export default {
             jobsNdjson: `${origin}/api/public-data/jobs.ndjson`,
             companiesNdjson: `${origin}/api/public-data/companies.ndjson`,
             brandIcons: `${origin}/api/brand-icons`,
+            sourceTrust: `${origin}/api/public-data/source-trust.json`,
           },
           brandIconsUrl: `${origin}/api/brand-icons`,
+          sourceTrustUrl: `${origin}/api/public-data/source-trust.json`,
           githubRepository: GITHUB_REPO_URL,
           contributionUrls: PUBLIC_DATA_CONTRIBUTION_URLS,
           engine: RUL_SQLITE_ENGINE_HEADER,

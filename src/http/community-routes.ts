@@ -15,6 +15,7 @@ import {
   renderCuratedListsIndexHtml,
 } from "../ui/curated-lists-page.js";
 import { renderOgCardSvg } from "../ui/og-card.js";
+import { classifyFreshnessSla, renderFreshnessBadgeSvg } from "../ui/freshness-badge.js";
 import { buildDiscoveryLinkHeader } from "../ax/agent-discovery.js";
 
 const CACHE_CONTROL_PUBLIC = "public, max-age=300";
@@ -78,9 +79,43 @@ export async function handleCommunityRoutes(
   const isApiIndex = path === "/api/lists" || path === "/api/lists/";
   const isListsSubpath = path.startsWith("/lists/");
   const isApiSubpath = path.startsWith("/api/lists/");
+  const isBadgeSubpath = path.startsWith("/badge/list/");
 
-  if (!isListsIndex && !isApiIndex && !isListsSubpath && !isApiSubpath) {
+  if (!isListsIndex && !isApiIndex && !isListsSubpath && !isApiSubpath && !isBadgeSubpath) {
     return null;
+  }
+
+  // Freshness SLA SVG badge endpoint: /badge/list/:slug.svg
+  if (isBadgeSubpath) {
+    const badgeMatch = path.match(/^\/badge\/list\/([^/]+)\.svg$/);
+    const rawSlug = badgeMatch ? decodePathSegment(badgeMatch[1] ?? "") : null;
+    if (!rawSlug || !isCuratedListSlug(rawSlug)) {
+      return notFoundResponse(false);
+    }
+    const { jobs, companies } = await input.loadDataset();
+    const list = buildCuratedList(rawSlug, { jobs, companies, nowMs: input.nowMs });
+    let freshestMs: number | null = null;
+    for (const item of list.items) {
+      const ts = Date.parse(item.verifiedAt);
+      if (Number.isFinite(ts) && ts > 0 && (freshestMs === null || ts > freshestMs)) {
+        freshestMs = ts;
+      }
+    }
+    const sla = classifyFreshnessSla(freshestMs, input.nowMs);
+    const value = `${list.totalItems} ${list.totalItems === 1 ? "role" : "roles"} · ${sla.text}`;
+    const svg = renderFreshnessBadgeSvg({
+      label: `list:${list.slug}`,
+      value,
+      color: sla.color,
+      ariaLabel: `${list.title}: ${value}`,
+    });
+    return new Response(svg, {
+      headers: {
+        "Content-Type": "image/svg+xml; charset=utf-8",
+        "Cache-Control": CACHE_CONTROL_PUBLIC,
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   }
 
   // Index endpoints: /lists and /api/lists
