@@ -59,6 +59,11 @@ import {
   type LinkedInKvLike,
   type LinkedInPublisherConfig,
 } from "../marketing/linkedin-publisher.js";
+import {
+  callStudioMcp,
+  getStudioMcpStatus,
+  type StudioMcpConfig,
+} from "../integrations/aikit-studio-mcp-client.js";
 import type { TechCategory, UsRegion } from "../types/domain.js";
 
 export const SUPPORTED_MCP_VERSIONS = [
@@ -134,6 +139,7 @@ export const READ_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
   "list_job_channels",
   "read_job_channel",
   "preview_linkedin_post",
+  "studio_mcp_status",
 ]);
 
 const TOOL_ANNOTATIONS: Record<string, { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }> = {
@@ -160,12 +166,15 @@ const TOOL_ANNOTATIONS: Record<string, { readOnlyHint: boolean; destructiveHint:
   preview_linkedin_post: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   sync_job_channel: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   publish_linkedin_post: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  studio_mcp_status: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  studio_mcp_call: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   batch_execute: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 };
 
 export interface McpIntegrationOptions {
   linkedin?: LinkedInPublisherConfig | undefined;
   cacheKv?: LinkedInKvLike | undefined;
+  studioMcp?: StudioMcpConfig | undefined;
 }
 
 export interface McpRequestContext {
@@ -1092,6 +1101,28 @@ export class McpServerHandler {
         },
       },
       {
+        name: "studio_mcp_status",
+        description: "Inspect configuration readiness of the outbound AI Kit Studio MCP bridge without exposing secrets. Requires Bearer auth.",
+        inputSchema: {
+          type: "object",
+          properties: {},
+        },
+      },
+      {
+        name: "studio_mcp_call",
+        description: "Invoke the AI Kit Studio MCP endpoint (tools/list or tools/call) via SSRF-safe Streamable HTTP JSON-RPC 2.0. Requires Bearer auth. Mutating or arbitrary calls default to dryRun=true and require confirmWrite=true when dryRun=false.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            method: { type: "string", enum: ["tools/list", "tools/call"], description: "JSON-RPC method (default tools/call)" },
+            toolName: { type: "string", description: "Studio MCP tool name (e.g. studio_get_started, studio_search, studio_execute)" },
+            arguments: { type: "object", description: "Arguments passed to the Studio MCP tool" },
+            dryRun: { type: "boolean", description: "Preview request payload without calling Studio (default true for mutating/arbitrary tools)" },
+            confirmWrite: { type: "boolean", description: "Explicit confirmation required when dryRun=false for mutating/arbitrary calls (default false)" },
+          },
+        },
+      },
+      {
         name: "batch_execute",
         description: "Execute 1 to 16 MCP tool calls in a single round-trip with per-item error isolation and optional read_only enforcement.",
         inputSchema: {
@@ -1928,6 +1959,28 @@ export class McpServerHandler {
           confirmPublish: args.confirmPublish === true,
           verifyUrlsLive: args.verifyUrlsLive === true,
           kv: this.integrations?.cacheKv,
+        });
+      }
+
+      case "studio_mcp_status": {
+        return getStudioMcpStatus(this.integrations?.studioMcp ?? {});
+      }
+
+      case "studio_mcp_call": {
+        const method =
+          args.method === "tools/list" || args.method === "tools/call"
+            ? args.method
+            : "tools/call";
+        return await callStudioMcp({
+          config: this.integrations?.studioMcp ?? {},
+          method,
+          toolName: typeof args.toolName === "string" ? args.toolName : undefined,
+          toolArguments:
+            args.arguments && typeof args.arguments === "object" && !Array.isArray(args.arguments)
+              ? (args.arguments as Record<string, unknown>)
+              : undefined,
+          dryRun: args.dryRun === undefined ? undefined : args.dryRun === true,
+          confirmWrite: args.confirmWrite === true,
         });
       }
 

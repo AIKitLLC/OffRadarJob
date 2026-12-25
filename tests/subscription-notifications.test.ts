@@ -287,7 +287,9 @@ describe("Candidate Subscriptions & Automated Notifications Suite", () => {
       expect(toolNames).toContain("preview_linkedin_post");
       expect(toolNames).toContain("sync_job_channel");
       expect(toolNames).toContain("publish_linkedin_post");
-      expect(toolNames.length).toBe(24);
+      expect(toolNames).toContain("studio_mcp_status");
+      expect(toolNames).toContain("studio_mcp_call");
+      expect(toolNames.length).toBe(26);
     });
 
     it("should execute get_daily_digest tool and return curated openings", async () => {
