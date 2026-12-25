@@ -46,6 +46,19 @@ import {
   MIN_DIGEST_DAYS,
   MIN_DIGEST_LIMIT,
 } from "../community/weekly-digest.js";
+import {
+  JOB_CHANNELS,
+  readJobChannel,
+  syncJobChannelToDb,
+} from "../channels/job-channel-connector.js";
+import {
+  buildLinkedInCohortPreview,
+  getLinkedInPublisherStatus,
+  publishLinkedInPost,
+  type LinkedInCohort,
+  type LinkedInKvLike,
+  type LinkedInPublisherConfig,
+} from "../marketing/linkedin-publisher.js";
 import type { TechCategory, UsRegion } from "../types/domain.js";
 
 export const SUPPORTED_MCP_VERSIONS = [
@@ -81,6 +94,9 @@ export const PUBLIC_READ_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
   "get_realtime_jd_ranking_report",
   "query_market_analytics",
   "generate_weekly_digest",
+  "list_job_channels",
+  "read_job_channel",
+  "preview_linkedin_post",
 ]);
 
 export const PUBLIC_JSONRPC_METHODS: ReadonlySet<string> = new Set([
@@ -115,6 +131,9 @@ export const READ_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
   "list_new_match_alerts",
   "query_market_analytics",
   "generate_weekly_digest",
+  "list_job_channels",
+  "read_job_channel",
+  "preview_linkedin_post",
 ]);
 
 const TOOL_ANNOTATIONS: Record<string, { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }> = {
@@ -136,8 +155,18 @@ const TOOL_ANNOTATIONS: Record<string, { readOnlyHint: boolean; destructiveHint:
   list_new_match_alerts: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   query_market_analytics: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   generate_weekly_digest: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  list_job_channels: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  read_job_channel: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  preview_linkedin_post: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  sync_job_channel: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  publish_linkedin_post: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   batch_execute: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 };
+
+export interface McpIntegrationOptions {
+  linkedin?: LinkedInPublisherConfig | undefined;
+  cacheKv?: LinkedInKvLike | undefined;
+}
 
 export interface McpRequestContext {
   headerProtocolVersion?: string | null | undefined;
@@ -167,7 +196,8 @@ export class McpServerHandler {
     private readonly subscriptionRepo?: UserSubscriptionRepository,
     decisionApi?: DecisionApiService,
     rerankerService?: JdRerankerService,
-    private readonly candidateMatch?: CandidateMatchService
+    private readonly candidateMatch?: CandidateMatchService,
+    private readonly integrations?: McpIntegrationOptions
   ) {
     this.decisionApi = decisionApi || new DecisionApiService();
     this.rerankerService = rerankerService || new JdRerankerService();
@@ -993,6 +1023,75 @@ export class McpServerHandler {
         },
       },
       {
+        name: "list_job_channels",
+        description: "List supported zero-auth official job-channel API connectors (Greenhouse, Lever, Ashby, Remotive, Arbeitnow, Jobicy, Himalayas) for proactive direct-hire job reads. Public read-only tool: works without login.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            fields: { type: "array", items: { type: "string" }, description: "Optional post-redaction dot-path projection" },
+            compact: { type: "boolean", description: "Omit whitespace and duplicate structuredContent" },
+          },
+        },
+      },
+      {
+        name: "read_job_channel",
+        description: "Read live direct-hire jobs directly from an official public ATS or remote-feed API (greenhouse, lever, ashby, remotive, arbeitnow, jobicy, himalayas) with SSRF/board-slug validation and PII scrubbing. Public read-only tool: works without login.",
+        inputSchema: {
+          type: "object",
+          required: ["channel"],
+          properties: {
+            channel: { type: "string", enum: ["greenhouse", "lever", "ashby", "remotive", "arbeitnow", "jobicy", "himalayas"] },
+            board: { type: "string", description: "Company board slug (required for greenhouse, lever, ashby)" },
+            limit: { type: "number", minimum: 1, maximum: 50, description: "Max accepted jobs to return (default 20)" },
+            search: { type: "string", description: "Optional keyword filter" },
+            fields: { type: "array", items: { type: "string" }, description: "Optional post-redaction dot-path projection" },
+            compact: { type: "boolean", description: "Omit whitespace and duplicate structuredContent" },
+          },
+        },
+      },
+      {
+        name: "preview_linkedin_post",
+        description: "Preview and policy-validate a LinkedIn hiring-list post (disclaimer, URL safety, secret/email scrub, character limit, and LinkedIn API configuration readiness) without publishing anything. Public read-only tool: works without login.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            cohort: { type: "string", enum: ["worldwide-remote", "midwest-gems", "new-grad-off-radar"], description: "Build a live draft from strict cohort filters" },
+            text: { type: "string", description: "Custom draft text to validate and preview" },
+            fields: { type: "array", items: { type: "string" }, description: "Optional post-redaction dot-path projection" },
+            compact: { type: "boolean", description: "Omit whitespace and duplicate structuredContent" },
+          },
+        },
+      },
+      {
+        name: "sync_job_channel",
+        description: "Fetch jobs from an official public job channel and sync them into D1 with bounded statements and deduplication. Requires Bearer auth. Defaults to dryRun=true.",
+        inputSchema: {
+          type: "object",
+          required: ["channel"],
+          properties: {
+            channel: { type: "string", enum: ["greenhouse", "lever", "ashby", "remotive", "arbeitnow", "jobicy", "himalayas"] },
+            board: { type: "string", description: "Company board slug (required for greenhouse, lever, ashby)" },
+            limit: { type: "number", minimum: 1, maximum: 50, description: "Max jobs to ingest (default 20)" },
+            search: { type: "string", description: "Optional keyword filter" },
+            dryRun: { type: "boolean", description: "Preview without writing to D1 (default true)" },
+          },
+        },
+      },
+      {
+        name: "publish_linkedin_post",
+        description: "Publish a policy-validated job post to LinkedIn via official POST https://api.linkedin.com/rest/posts with SHA-256 KV deduplication. Requires Bearer auth. Defaults to dryRun=true; live publish requires confirmPublish=true and LINKEDIN_PUBLISH_ENABLED=true.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            cohort: { type: "string", enum: ["worldwide-remote", "midwest-gems", "new-grad-off-radar"], description: "Optional cohort to draft from live open jobs" },
+            text: { type: "string", description: "Post commentary (must include third-party disclaimer)" },
+            dryRun: { type: "boolean", description: "Preview only without calling LinkedIn API (default true)" },
+            confirmPublish: { type: "boolean", description: "Explicit confirmation required when dryRun=false (default false)" },
+            verifyUrlsLive: { type: "boolean", description: "Verify apply URLs return HTTP 200 without tombstones before publishing (default false)" },
+          },
+        },
+      },
+      {
         name: "batch_execute",
         description: "Execute 1 to 16 MCP tool calls in a single round-trip with per-item error isolation and optional read_only enforcement.",
         inputSchema: {
@@ -1734,6 +1833,101 @@ export class McpServerHandler {
           nowMs: report.generatedAt,
           region: typeof args.region === "string" ? args.region : undefined,
           remoteScope: remoteScopeArg,
+        });
+      }
+
+      case "list_job_channels": {
+        return {
+          schemaVersion: 1,
+          channels: JOB_CHANNELS,
+        };
+      }
+
+      case "read_job_channel": {
+        const channelId = typeof args.channel === "string" ? args.channel : "";
+        if (!channelId) throw new Error("read_job_channel requires 'channel'");
+        return await readJobChannel({
+          channelId,
+          board: typeof args.board === "string" ? args.board : undefined,
+          limit: typeof args.limit === "number" ? args.limit : undefined,
+          search: typeof args.search === "string" ? args.search : undefined,
+        });
+      }
+
+      case "preview_linkedin_post": {
+        let text = typeof args.text === "string" ? args.text : "";
+        let previewMeta: Record<string, unknown> | null = null;
+        if (!text && typeof args.cohort === "string") {
+          const validCohort =
+            args.cohort === "worldwide-remote" ||
+            args.cohort === "midwest-gems" ||
+            args.cohort === "new-grad-off-radar"
+              ? (args.cohort as LinkedInCohort)
+              : null;
+          if (!validCohort) throw new Error("Invalid LinkedIn cohort");
+          const jobsRes = await this.jobRepo.listPaged({ page: 1, limit: 300, techOnly: true });
+          const built = buildLinkedInCohortPreview({ jobs: jobsRes.items, cohort: validCohort });
+          text = built.text;
+          previewMeta = {
+            cohort: built.cohort,
+            title: built.title,
+            featuredJobIds: built.featuredJobIds,
+            ctaUrl: built.ctaUrl,
+          };
+        }
+        const config = this.integrations?.linkedin ?? {};
+        if (!text) {
+          return {
+            status: "STATUS_ONLY",
+            publisherStatus: getLinkedInPublisherStatus(config),
+          };
+        }
+        const res = await publishLinkedInPost({
+          text,
+          config,
+          dryRun: true,
+          confirmPublish: false,
+          kv: this.integrations?.cacheKv,
+        });
+        return previewMeta ? { ...res, previewMeta } : res;
+      }
+
+      case "sync_job_channel": {
+        const channelId = typeof args.channel === "string" ? args.channel : "";
+        if (!channelId) throw new Error("sync_job_channel requires 'channel'");
+        const db = (this.jobRepo as unknown as { db?: unknown }).db;
+        if (!db) throw new Error("Database binding unavailable for sync_job_channel");
+        return await syncJobChannelToDb({
+          db: db as Parameters<typeof syncJobChannelToDb>[0]["db"],
+          channelId,
+          board: typeof args.board === "string" ? args.board : undefined,
+          limit: typeof args.limit === "number" ? args.limit : undefined,
+          search: typeof args.search === "string" ? args.search : undefined,
+          dryRun: args.dryRun !== false,
+        });
+      }
+
+      case "publish_linkedin_post": {
+        let text = typeof args.text === "string" ? args.text : "";
+        if (!text && typeof args.cohort === "string") {
+          const validCohort =
+            args.cohort === "worldwide-remote" ||
+            args.cohort === "midwest-gems" ||
+            args.cohort === "new-grad-off-radar"
+              ? (args.cohort as LinkedInCohort)
+              : null;
+          if (!validCohort) throw new Error("Invalid LinkedIn cohort");
+          const jobsRes = await this.jobRepo.listPaged({ page: 1, limit: 300, techOnly: true });
+          text = buildLinkedInCohortPreview({ jobs: jobsRes.items, cohort: validCohort }).text;
+        }
+        if (!text) throw new Error("publish_linkedin_post requires 'text' or 'cohort'");
+        return await publishLinkedInPost({
+          text,
+          config: this.integrations?.linkedin ?? {},
+          dryRun: args.dryRun !== false,
+          confirmPublish: args.confirmPublish === true,
+          verifyUrlsLive: args.verifyUrlsLive === true,
+          kv: this.integrations?.cacheKv,
         });
       }
 

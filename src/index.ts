@@ -3,6 +3,17 @@ import { renderOgCardSvg } from "./ui/og-card.js";
 import { buildBrandIconsCatalogPayload } from "./ui/brand-icons.js";
 import { classifyFreshnessSla, renderFreshnessBadgeSvg } from "./ui/freshness-badge.js";
 import { SOURCE_TRUST_SNAPSHOT } from "./public-data/source-trust-snapshot.js";
+import {
+  JOB_CHANNELS,
+  readJobChannel,
+  syncJobChannelToDb,
+} from "./channels/job-channel-connector.js";
+import {
+  buildLinkedInCohortPreview,
+  getLinkedInPublisherStatus,
+  publishLinkedInPost,
+  type LinkedInCohort,
+} from "./marketing/linkedin-publisher.js";
 import { renderAdminDashboardHtml, renderAdminLoginHtml } from "./ui/admin-dashboard.js";
 import { ID1Database } from "./db/types.js";
 import { statementBudget } from "./db/statement-budget.js";
@@ -337,6 +348,14 @@ export interface Env {
   GA4_MEASUREMENT_ID?: string;
   /** Optional opt-in Google Search Console verification token. Unset renders zero meta tags. */
   GOOGLE_SITE_VERIFICATION?: string;
+  /** Optional LinkedIn REST API OAuth token (secret). Unset keeps publisher fail-closed. */
+  LINKEDIN_ACCESS_TOKEN?: string;
+  /** Optional LinkedIn author URN (urn:li:person:... or urn:li:organization:...). */
+  LINKEDIN_AUTHOR_URN?: string;
+  /** "true" enables live LinkedIn publishing when token + author URN + confirmPublish=true are all present. */
+  LINKEDIN_PUBLISH_ENABLED?: string;
+  /** Optional LinkedIn-Version header (YYYYMM, defaults to 202505). */
+  LINKEDIN_API_VERSION?: string;
   DISCOVERY_QUEUE?: {
     send(message: unknown): Promise<void>;
   };
@@ -874,7 +893,16 @@ export default {
       subscriptionRepo,
       decisionApi,
       rerankerService,
-      CandidateMatchService.fromDatabase(env.DB, env.AI)
+      CandidateMatchService.fromDatabase(env.DB, env.AI),
+      {
+        linkedin: {
+          accessToken: env.LINKEDIN_ACCESS_TOKEN,
+          authorUrn: env.LINKEDIN_AUTHOR_URN,
+          publishEnabled: env.LINKEDIN_PUBLISH_ENABLED === "true",
+          apiVersion: env.LINKEDIN_API_VERSION,
+        },
+        cacheKv: env.CACHE,
+      }
     );
 
     // Rate limit admin auth attempts per IP (applies to /admin*, /api/admin/*, and admin-gated APIs).
@@ -1538,6 +1566,48 @@ export default {
           "Cache-Control": "public, max-age=1800",
           "Access-Control-Allow-Origin": "*",
           "X-Source-Trust-Format": "offradar-source-trust/v1",
+        },
+      });
+    }
+
+    // 5c-4. Direct Read-Only Job Channel Connectors (no auth, SSRF-safe allowlist)
+    if (path === "/api/channels" && request.method === "GET") {
+      return Response.json(
+        {
+          schemaVersion: 1,
+          channels: JOB_CHANNELS,
+        },
+        {
+          headers: {
+            "Cache-Control": "public, max-age=3600",
+            "Access-Control-Allow-Origin": "*",
+          },
+        }
+      );
+    }
+
+    if (path.startsWith("/api/channels/") && path.endsWith("/jobs") && request.method === "GET") {
+      const m = path.match(/^\/api\/channels\/([^/]+)\/jobs$/);
+      const channelId = m?.[1] ? decodeURIComponent(m[1]) : "";
+      const limit = parseBoundedInt(url.searchParams.get("limit"), 20, 1, 50);
+      const board = url.searchParams.get("board");
+      const search = url.searchParams.get("search");
+      const result = await readJobChannel({ channelId, board, limit, search });
+      const status =
+        result.status === "OK"
+          ? 200
+          : result.status === "INVALID_BOARD"
+            ? 400
+            : result.status === "NOT_FOUND"
+              ? 404
+              : result.status === "RATE_LIMITED"
+                ? 429
+                : 502;
+      return Response.json(result, {
+        status,
+        headers: {
+          "Cache-Control": result.status === "OK" ? "public, max-age=120" : "no-store",
+          "Access-Control-Allow-Origin": "*",
         },
       });
     }
@@ -3844,6 +3914,110 @@ export default {
           "X-Analytics-Engine": RUL_SQLITE_ENGINE_HEADER,
         },
       });
+    }
+
+    // 15e-2. Admin API: Direct Job Channel -> D1 Sync (Bounded, dryRun default true)
+    if (path.startsWith("/api/admin/channels/") && path.endsWith("/sync") && request.method === "POST") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const m = path.match(/^\/api\/admin\/channels\/([^/]+)\/sync$/);
+      const channelId = m?.[1] ? decodeURIComponent(m[1]) : "";
+      const parsedBody = await readJsonBody<{
+        board?: string;
+        limit?: number;
+        search?: string;
+        dryRun?: boolean;
+      }>(request);
+      if (!parsedBody.ok) return parsedBody.response;
+      const body = parsedBody.data;
+      const res = await syncJobChannelToDb({
+        db: env.DB,
+        channelId,
+        board: typeof body.board === "string" ? body.board : undefined,
+        limit: typeof body.limit === "number" ? body.limit : undefined,
+        search: typeof body.search === "string" ? body.search : undefined,
+        dryRun: body.dryRun !== false,
+      });
+      const status =
+        res.read.status === "OK"
+          ? 200
+          : res.read.status === "INVALID_BOARD"
+            ? 400
+            : res.read.status === "NOT_FOUND"
+              ? 404
+              : res.read.status === "RATE_LIMITED"
+                ? 429
+                : 502;
+      return Response.json(res, { status });
+    }
+
+    // 15e-3. Admin API: Official LinkedIn REST Publisher (fail-closed, dryRun default true)
+    if (path === "/api/admin/linkedin/status" && request.method === "GET") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      return Response.json(
+        getLinkedInPublisherStatus({
+          accessToken: env.LINKEDIN_ACCESS_TOKEN,
+          authorUrn: env.LINKEDIN_AUTHOR_URN,
+          publishEnabled: env.LINKEDIN_PUBLISH_ENABLED === "true",
+          apiVersion: env.LINKEDIN_API_VERSION,
+        })
+      );
+    }
+
+    if (path === "/api/admin/linkedin/publish" && request.method === "POST") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const parsedBody = await readJsonBody<{
+        text?: string;
+        cohort?: string;
+        dryRun?: boolean;
+        confirmPublish?: boolean;
+        verifyUrlsLive?: boolean;
+      }>(request);
+      if (!parsedBody.ok) return parsedBody.response;
+      const body = parsedBody.data;
+      let text = typeof body.text === "string" ? body.text : "";
+      if (!text && typeof body.cohort === "string") {
+        const validCohort =
+          body.cohort === "worldwide-remote" ||
+          body.cohort === "midwest-gems" ||
+          body.cohort === "new-grad-off-radar"
+            ? (body.cohort as LinkedInCohort)
+            : null;
+        if (!validCohort) {
+          return Response.json({ error: "Invalid LinkedIn cohort" }, { status: 400 });
+        }
+        const jobsRes = await jobRepo.listPaged({ page: 1, limit: 300, techOnly: true });
+        text = buildLinkedInCohortPreview({ jobs: jobsRes.items, cohort: validCohort }).text;
+      }
+      const result = await publishLinkedInPost({
+        text,
+        config: {
+          accessToken: env.LINKEDIN_ACCESS_TOKEN,
+          authorUrn: env.LINKEDIN_AUTHOR_URN,
+          publishEnabled: env.LINKEDIN_PUBLISH_ENABLED === "true",
+          apiVersion: env.LINKEDIN_API_VERSION,
+        },
+        dryRun: body.dryRun !== false,
+        confirmPublish: body.confirmPublish === true,
+        verifyUrlsLive: body.verifyUrlsLive === true,
+        kv: env.CACHE,
+      });
+      const httpStatus =
+        result.status === "DRY_RUN_READY" || result.status === "PUBLISHED"
+          ? 200
+          : result.status === "VALIDATION_FAILED" || result.status === "LIVE_URL_FAILED"
+            ? 400
+            : result.status === "DUPLICATE_SKIPPED"
+              ? 409
+              : result.status === "NOT_CONFIGURED" || result.status === "CONFIRMATION_REQUIRED"
+                ? 412
+                : 502;
+      return Response.json(result, { status: httpStatus });
     }
 
     // 15f. Admin API: Bidirectional GitHub Public Data -> D1 Sync (Bounded)
