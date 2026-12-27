@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "format": "offradar-open-data/v1",
-  "generatedAt": "2026-12-24T15:38:45.935Z",
+  "generatedAt": "2026-12-26T13:16:14.874Z",
   "repository": "https://github.com/AIKitLLC/OffRadarJob",
   "license": "Per-record permissive SPDX (CC0-1.0 / MIT / Apache-2.0 / BSD / ISC / Unlicense / CC-BY-4.0)",
   "allowedLicenses": [
@@ -17,27 +17,27 @@
   "files": {
     "companies": {
       "path": "data/published/companies.ndjson",
-      "sha256": "77b22fb33c2c17b3fbd04c5781573e4376f131f361bcd9263bef886813b1b283",
-      "bytes": 989704,
-      "count": 1304
+      "sha256": "e2ea817333540e5ee9c47f7de41871a8793acdf06694dc6a709d45e0be33c33d",
+      "bytes": 985918,
+      "count": 1303
     },
     "jobs": {
       "path": "data/published/jobs.ndjson",
-      "sha256": "2de00d3c1b14eca0de87e9d9e72d373b0f1a2015495763fa435eb9bc8a9b2022",
-      "bytes": 1495352,
-      "count": 1509
+      "sha256": "d9fdea2c6e949ad470d00000d8706340a70e26bc5ea38ae88fb5f2c4b652266e",
+      "bytes": 1489700,
+      "count": 1501
     }
   },
   "counts": {
-    "companies": 1304,
-    "jobs": 1509,
+    "companies": 1303,
+    "jobs": 1501,
     "contributions": {
       "companies": 0,
       "jobs": 0
     },
-    "prunedStaleJobs": 179,
-    "deduplicatedJobs": 230,
-    "deduplicatedCompanies": 45
+    "prunedStaleJobs": 175,
+    "deduplicatedJobs": 224,
+    "deduplicatedCompanies": 46
   },
   "bySource": {
     "awesome-italia-remote": {
@@ -50,24 +50,9 @@
       "jobs": 0,
       "license": "CC0-1.0"
     },
-    "backend-br-vagas": {
-      "companies": 0,
-      "jobs": 8,
-      "license": "MIT"
-    },
-    "devops-brasil-vagas": {
-      "companies": 0,
-      "jobs": 5,
-      "license": "MIT"
-    },
     "dreamworkhq-open-internships-2027": {
       "companies": 0,
       "jobs": 340,
-      "license": "MIT"
-    },
-    "frontendbr-vagas": {
-      "companies": 0,
-      "jobs": 1,
       "license": "MIT"
     },
     "hiring-without-whiteboards": {
@@ -76,8 +61,8 @@
       "license": "MIT"
     },
     "offradarjob-live-api": {
-      "companies": 397,
-      "jobs": 729,
+      "companies": 396,
+      "jobs": 735,
       "license": "MIT"
     },
     "remote-jobs-germany": {
@@ -102,24 +87,22 @@
       "jobs": 0
     },
     "MIT": {
-      "companies": 1080,
-      "jobs": 1509
+      "companies": 1079,
+      "jobs": 1501
     }
   },
   "byRemoteScope": {
-    "americas": 2,
-    "apac": 3,
-    "emea_eu": 4,
-    "hybrid": 233,
-    "onsite": 883,
-    "timezone_bound": 2,
-    "us_only": 72,
-    "worldwide": 310
+    "apac": 4,
+    "emea_eu": 5,
+    "hybrid": 222,
+    "onsite": 892,
+    "us_only": 70,
+    "worldwide": 308
   },
   "byEmploymentType": {
-    "contract": 32,
-    "full-time": 693,
-    "internship": 741,
+    "contract": 29,
+    "full-time": 686,
+    "internship": 743,
     "other": 32,
     "part-time": 11
   },
