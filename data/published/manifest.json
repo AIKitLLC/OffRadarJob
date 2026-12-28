@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "format": "offradar-open-data/v1",
-  "generatedAt": "2026-12-26T13:16:14.874Z",
+  "generatedAt": "2026-12-27T13:27:53.795Z",
   "repository": "https://github.com/AIKitLLC/OffRadarJob",
   "license": "Per-record permissive SPDX (CC0-1.0 / MIT / Apache-2.0 / BSD / ISC / Unlicense / CC-BY-4.0)",
   "allowedLicenses": [
@@ -17,27 +17,27 @@
   "files": {
     "companies": {
       "path": "data/published/companies.ndjson",
-      "sha256": "e2ea817333540e5ee9c47f7de41871a8793acdf06694dc6a709d45e0be33c33d",
-      "bytes": 985918,
-      "count": 1303
+      "sha256": "041b0e447c4d9aa84685da65c206704919d68331424ab1fb57fad391d4481566",
+      "bytes": 990050,
+      "count": 1306
     },
     "jobs": {
       "path": "data/published/jobs.ndjson",
-      "sha256": "d9fdea2c6e949ad470d00000d8706340a70e26bc5ea38ae88fb5f2c4b652266e",
-      "bytes": 1489700,
-      "count": 1501
+      "sha256": "05ef5f75d8e293bab6b3fcba86e3f10ea342189d762b329603c22de1f9889a50",
+      "bytes": 1484960,
+      "count": 1497
     }
   },
   "counts": {
-    "companies": 1303,
-    "jobs": 1501,
+    "companies": 1306,
+    "jobs": 1497,
     "contributions": {
       "companies": 0,
       "jobs": 0
     },
-    "prunedStaleJobs": 175,
-    "deduplicatedJobs": 224,
-    "deduplicatedCompanies": 46
+    "prunedStaleJobs": 178,
+    "deduplicatedJobs": 225,
+    "deduplicatedCompanies": 43
   },
   "bySource": {
     "awesome-italia-remote": {
@@ -46,7 +46,7 @@
       "license": "MIT"
     },
     "awesome-remote-job": {
-      "companies": 224,
+      "companies": 225,
       "jobs": 0,
       "license": "CC0-1.0"
     },
@@ -61,8 +61,8 @@
       "license": "MIT"
     },
     "offradarjob-live-api": {
-      "companies": 396,
-      "jobs": 735,
+      "companies": 398,
+      "jobs": 734,
       "license": "MIT"
     },
     "remote-jobs-germany": {
@@ -72,7 +72,7 @@
     },
     "ricsign-new-grad-2027": {
       "companies": 0,
-      "jobs": 126,
+      "jobs": 123,
       "license": "MIT"
     },
     "zshah101-internships-2027": {
@@ -83,28 +83,28 @@
   },
   "byLicense": {
     "CC0-1.0": {
-      "companies": 224,
+      "companies": 225,
       "jobs": 0
     },
     "MIT": {
-      "companies": 1079,
-      "jobs": 1501
+      "companies": 1081,
+      "jobs": 1497
     }
   },
   "byRemoteScope": {
-    "apac": 4,
-    "emea_eu": 5,
-    "hybrid": 222,
-    "onsite": 892,
-    "us_only": 70,
-    "worldwide": 308
+    "apac": 5,
+    "emea_eu": 6,
+    "hybrid": 220,
+    "onsite": 895,
+    "us_only": 69,
+    "worldwide": 302
   },
   "byEmploymentType": {
-    "contract": 29,
+    "contract": 26,
     "full-time": 686,
-    "internship": 743,
-    "other": 32,
-    "part-time": 11
+    "internship": 742,
+    "other": 31,
+    "part-time": 12
   },
   "policy": {
     "maxJobAgeDays": 90,
