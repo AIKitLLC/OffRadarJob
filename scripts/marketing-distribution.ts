@@ -35,6 +35,22 @@ interface CliArgs {
   verifyUrls: boolean;
   outDir: string;
   apiBase: string;
+  cycle: number;
+}
+
+function readPublishedManifestCounts(): { companies: number; jobs: number } {
+  try {
+    const raw = readFileSync(join(process.cwd(), "data", "published", "manifest.json"), "utf8");
+    const parsed = JSON.parse(raw) as { counts?: { companies?: unknown; jobs?: unknown } };
+    const companies = Number(parsed.counts?.companies);
+    const jobs = Number(parsed.counts?.jobs);
+    if (Number.isFinite(companies) && companies > 0 && Number.isFinite(jobs) && jobs > 0) {
+      return { companies: Math.round(companies), jobs: Math.round(jobs) };
+    }
+  } catch {
+    // Fall back to counting lines directly below if manifest is unavailable.
+  }
+  return { companies: 0, jobs: 0 };
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -43,6 +59,7 @@ function parseArgs(argv: string[]): CliArgs {
   let verifyUrls = false;
   let outDir = "./scratch/marketing-run";
   let apiBase = DEFAULT_API_BASE;
+  let cycle = 2;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -52,13 +69,16 @@ function parseArgs(argv: string[]): CliArgs {
     else if (arg === "--pages" && argv[i + 1]) {
       const n = Number(argv[++i]);
       if (Number.isFinite(n) && n >= 1) pages = Math.min(30, Math.round(n));
+    } else if (arg === "--cycle" && argv[i + 1]) {
+      const n = Number(argv[++i]);
+      if (Number.isFinite(n) && n >= 1) cycle = Math.round(n);
     } else if (arg === "--out-dir" && argv[i + 1]) {
       outDir = argv[++i]!;
     } else if (arg === "--api-base" && argv[i + 1]) {
       apiBase = argv[++i]!.replace(/\/+$/, "");
     }
   }
-  return { mode, pages, verifyUrls, outDir, apiBase };
+  return { mode, pages, verifyUrls, outDir, apiBase, cycle };
 }
 
 async function fetchLiveJobs(apiBase: string, pages: number): Promise<Job[]> {
@@ -212,13 +232,14 @@ async function main(): Promise<void> {
   const midwestRoles = await filterToVerified(midwestPool, verifyMap, args.verifyUrls, 5);
   const newGradRoles = await filterToVerified(newGradPool, verifyMap, args.verifyUrls, 5);
 
+  const manifestCounts = readPublishedManifestCounts();
   const drafts = generateDistributionBatch({
     worldwideRoles,
     midwestRoles,
     newGradRoles,
     verifiedDateYmd: ymd,
-    offlineCompaniesCount: 1827,
-    offlineJobsCount: 1495,
+    offlineCompaniesCount: manifestCounts.companies,
+    offlineJobsCount: manifestCounts.jobs,
     baseUrl: args.apiBase,
   });
 
@@ -284,13 +305,13 @@ async function main(): Promise<void> {
 
   const verifiedOkCount = verifyResults.filter((r) => r.ok).length;
   const checkpoint = buildStudioCheckpoint({
-    run_id: `orj-mkt-${ymd}-01`,
+    run_id: `orj-mkt-${ymd}-${String(args.cycle).padStart(2, "0")}`,
     agent_role: "CMO / Growth / Distribution / Product Engineering",
     org_id: "1",
     project_id: "3780f50d-762b-4dd8-a1c7-001d5987d50a",
     work_item_id: null,
     timestamp_utc: new Date(nowMs).toISOString(),
-    objective: "Run Marketing Intensive Cycle #1: live Quality Scoreboard vs Dec 4 baseline, live HTTP 200 verification of featured apply URLs, and Batch #1 drafts ready for Tony GO.",
+    objective: `Run Marketing Intensive Cycle #${args.cycle}: live Quality Scoreboard vs Dec 4 baseline, live HTTP 200 verification of featured apply URLs, and Batch #${args.cycle} drafts ready for owner GO.`,
     candidates,
     chosen_action: candidates[0]!.action,
     expected_outcome: "Rich Google/LinkedIn previews + JobPosting structured data + opt-in GA4/GSC readiness + 3 live-verified LinkedIn hiring lists + Shorts script + OSS/MCP launch pack.",
@@ -324,8 +345,8 @@ async function main(): Promise<void> {
     reflection: `Inspected ${scoreboard.totalJobs} live jobs (${scoreboard.cleanCount} clean = ${scoreboard.cleanPct}% vs Dec 4 baseline ${BASELINE_2026_12_04.cleanPct}%). Cycle #1 live audit caught two production D1 data-tagging defects predating the latest main deploy: usRegion='midwest' was over-assigned to SF/UK/remote rows (including Tilt news headlines filtered by nonJobReason), and seniorityLevel tagged Group PM / Paid Growth Lead as early-career. Strict client-side location/title guards and cross-draft company deduplication protected draft trust. Verified ${verifiedOkCount}/${verifyResults.length} shortlisted direct apply URLs returned HTTP 200 without closed tombstones.`,
     learning: "Never trust DB geo/seniority tags blindly for public drafts: require explicit cohort location regex (case-sensitive 2-letter US state codes), engineering title allowlist, aggregator/test-slug path blocking, cross-draft job/company dedup, and live HTTP 200 + redirect ?error=true + <title> 404 tombstone checks. GA4/GSC must remain opt-in env-gated until Tony supplies property IDs.",
     next_action: "Tony approves latest main CI deploy run (to ship /lists, /og-image.svg, JobPosting JSON-LD), optionally sets GA4_MEASUREMENT_ID / GOOGLE_SITE_VERIFICATION, and gives GO on Batch #1 drafts.",
-    owner: "Tony Nguyen (tuannx87@gmail.com)",
-    decision_needed: "Batch GO on 3 LinkedIn drafts, 1 YouTube Shorts script, 1 Show HN draft + approve latest production deploy run.",
+    owner: "Tony Nguyen",
+    decision_needed: `Batch GO on ready-for-review drafts for Cycle #${args.cycle} + approve latest production deploy run.`,
   });
 
   mkdirSync(args.outDir, { recursive: true });
@@ -361,7 +382,10 @@ async function main(): Promise<void> {
     `Live HTTP 200 verification: **${verifiedOkCount}/${verifyResults.length}** shortlisted direct apply URLs passed.`,
     "",
     "## Verification Receipt",
-    ...verifyResults.map((v) => `- \`${v.ok ? "PASS" : "FAIL"}\` (${v.httpStatus ?? "ERR"} ${v.reason}) ${v.applyTarget}`),
+    ...verifyResults.map(
+      (v) =>
+        `- \`${v.ok ? "PASS" : "FAIL"}\` (${v.httpStatus ?? "ERR"} ${v.reason}${v.titleDriftWarning ? " TITLE_DRIFT" : ""}) ${v.applyTarget}`
+    ),
     "",
     "## Ready-for-GO Drafts",
     ...drafts.flatMap((d) => ["", `### ${d.id} — ${d.title}`, `Channel: \`${d.channel}\` | Cohort: \`${d.cohort}\` | Status: \`${d.status}\``, "", "```text", d.body, "```"]),

@@ -21,7 +21,7 @@ import {
 import { renderDashboardHtml } from "../src/ui/dashboard.js";
 import type { Company, Job } from "../src/types/domain.js";
 
-const NOW = 1_766_500_000_000;
+const NOW = Date.now();
 const mockCtx = {
   waitUntil: (p: Promise<unknown>) => p,
   passThroughOnException: () => {},

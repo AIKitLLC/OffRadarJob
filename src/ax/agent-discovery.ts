@@ -33,6 +33,8 @@ export function renderLlmsTxt(origin: string): string {
 - Extended Reference: ${base}/llms-full.txt
 - Interactive Quickstart: ${base}/agents.html
 - Sitemap: ${base}/sitemap.xml
+- Social Preview Card (SVG): ${base}/og-image.svg
+- Brand Favicon (SVG): ${base}/favicon.svg
 
 ## Public Read-Only REST APIs (No Auth Required)
 - \`GET ${base}/healthz\` — Service health check.
@@ -381,15 +383,51 @@ export function renderAgentsHtml(origin: string): string {
     null,
     2
   );
+  const canonicalUrl = `${base}/agents.html`;
+  const pageTitle = "OffRadarJob — AI Agents & MCP 2026-07-28 Quickstart";
+  const pageDescription =
+    "Connect AI coding agents to OffRadarJob via stateless MCP 2026-07-28, OpenAPI 3.1.0, and rul-sqlite v0.3.0 WASM columnar analytics.";
+  const agentsJsonLd = JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    headline: pageTitle,
+    description: pageDescription,
+    url: canonicalUrl,
+    inLanguage: "en-US",
+    publisher: {
+      "@type": "Organization",
+      name: "OffRadarJob",
+      url: `${base}/`,
+    },
+    about: ["Model Context Protocol", "OpenAPI 3.1.0", "Open Data", "Remote Tech Jobs"],
+  })
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
   return `<!DOCTYPE html>
 <html lang="en-US">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OffRadarJob — AI Agents &amp; MCP 2026-07-28 Quickstart</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <meta name="description" content="Connect AI coding agents to OffRadarJob via stateless MCP 2026-07-28, OpenAPI 3.1.0, and rul-sqlite v0.3.0 WASM columnar analytics.">
+  <link rel="canonical" href="${canonicalUrl}">
   <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Guide">
   <link rel="describedby" type="application/json" href="/.well-known/mcp/server-card.json" title="MCP Server Card">
+  <meta property="og:title" content="${pageTitle}">
+  <meta property="og:description" content="${pageDescription}">
+  <meta property="og:url" content="${canonicalUrl}">
+  <meta property="og:image" content="${base}/og-image.svg">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${pageTitle}">
+  <meta name="twitter:description" content="${pageDescription}">
+  <meta name="twitter:image" content="${base}/og-image.svg">
+  <script type="application/ld+json">${agentsJsonLd}</script>
   <style>
     :root { --bg: #090d16; --card: #131b2e; --border: #1f2a44; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; }
     * { box-sizing: border-box; }
