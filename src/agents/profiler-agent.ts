@@ -275,39 +275,46 @@ export class CompanyProfilerAgent extends BaseAgent {
   }
 
   private detectLocationHint(html: string): string {
-    const lower = html.toLowerCase();
-    // US Midwest region prioritization
-    if (lower.includes("chicago") || lower.includes("illinois") || lower.includes(", il")) {
+    // Parse visible text only so CSS/JS/HTML attributes and prose cannot trigger false state matches.
+    const $ = cheerio.load(html);
+    $("script, style, noscript, svg, template").remove();
+    const visibleText = $.root().text().replace(/\s+/g, " ").trim();
+    const lower = visibleText.toLowerCase();
+    const hasStateCode = (code: string): boolean =>
+      new RegExp(`(?:,\\s*|\\()${code}(?:\\s+|,|\\)|/|$)`).test(visibleText);
+
+    // US Midwest region prioritization (word boundaries + case-sensitive state abbreviations)
+    if (/\b(?:chicago|illinois)\b/.test(lower) || hasStateCode("IL")) {
       return "US-Midwest (Chicago, IL)";
     }
-    if (lower.includes("minneapolis") || lower.includes("st. paul") || lower.includes("minnesota") || lower.includes(", mn")) {
+    if (/\b(?:minneapolis|st\.?\s*paul|minnesota)\b/.test(lower) || hasStateCode("MN")) {
       return "US-Midwest (Minneapolis, MN)";
     }
-    if (lower.includes("detroit") || lower.includes("ann arbor") || lower.includes("grand rapids") || lower.includes("michigan") || lower.includes(", mi")) {
+    if (/\b(?:detroit|ann arbor|grand rapids|michigan)\b/.test(lower) || hasStateCode("MI")) {
       return "US-Midwest (Ann Arbor / Detroit, MI)";
     }
-    if (lower.includes("indianapolis") || lower.includes("carmel") || lower.includes("indiana") || lower.includes(", in")) {
+    if (/\b(?:indianapolis|carmel|indiana)\b/.test(lower) || hasStateCode("IN")) {
       return "US-Midwest (Indianapolis, IN)";
     }
-    if (lower.includes("columbus") || lower.includes("cincinnati") || lower.includes("cleveland") || lower.includes("ohio") || lower.includes(", oh")) {
+    if (/\b(?:columbus|cincinnati|cleveland|ohio)\b/.test(lower) || hasStateCode("OH")) {
       return "US-Midwest (Ohio)";
     }
-    if (lower.includes("madison") || lower.includes("milwaukee") || lower.includes("wisconsin") || lower.includes(", wi")) {
+    if (/\b(?:madison|milwaukee|wisconsin)\b/.test(lower) || hasStateCode("WI")) {
       return "US-Midwest (Madison / Milwaukee, WI)";
     }
-    if (lower.includes("kansas city") || lower.includes("st. louis") || lower.includes("missouri") || lower.includes(", mo")) {
+    if (/\b(?:kansas city|st\.?\s*louis|missouri)\b/.test(lower) || hasStateCode("MO")) {
       return "US-Midwest (Missouri)";
     }
-    if (lower.includes("midwest") || lower.includes("mid-west")) {
+    if (/\b(?:midwest|mid-west)\b/.test(lower)) {
       return "US-Midwest";
     }
-    if (lower.includes("united states") || lower.includes("usa") || lower.includes("u.s.")) {
+    if (/\b(?:united states|usa)\b/.test(lower) || /\bU\.S\./.test(visibleText)) {
       return "United States (Remote/Hybrid)";
     }
     if (lower.includes("vietnam") || lower.includes("việt nam") || lower.includes("saigon") || lower.includes("hanoi")) {
       return "Vietnam / APAC";
     }
-    if (lower.includes("remote-first") || lower.includes("100% remote") || lower.includes("fully remote")) {
+    if (/\b(?:remote-first|100% remote|fully remote)\b/.test(lower)) {
       return "Remote-First";
     }
     return "Global / Remote";
