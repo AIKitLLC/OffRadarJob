@@ -222,7 +222,7 @@ describe("Marketing distribution engine (CLEAN OPEN ROLE v1)", () => {
   });
 });
 
-describe("SEO/AEO OG cards, SSR JobPosting JSON-LD, and opt-in GA4/GSC hooks", () => {
+describe("SEO/AEO OG cards, SSR ItemList JSON-LD, and opt-in GA4/GSC hooks", () => {
   it("escapes untrusted text in rendered 1200x630 SVG OpenGraph cards", () => {
     const svg = renderOgCardSvg({
       title: `Remote <script>alert("x")</script> & 'Jobs'`,
@@ -246,7 +246,7 @@ describe("SEO/AEO OG cards, SSR JobPosting JSON-LD, and opt-in GA4/GSC hooks", (
     expect(sanitizeGscVerificationToken("gsc_verify_token_1234567890")).toBe("gsc_verify_token_1234567890");
   });
 
-  it("serves /og-image.svg, /lists/:slug/og.svg, SSR JobPosting JSON-LD, and renders zero GA4/GSC tags by default", async () => {
+  it("serves /og-image.svg, /lists/:slug/og.svg, plain SSR ItemList/ListItem JSON-LD (no nested JobPosting), and renders zero GA4/GSC tags by default", async () => {
     const db = new InMemoryD1Database();
     const companyRepo = new CompanyRepository(db);
     const jobRepo = new JobRepository(db);
@@ -281,7 +281,10 @@ describe("SEO/AEO OG cards, SSR JobPosting JSON-LD, and opt-in GA4/GSC hooks", (
     expect(homeDefault.status).toBe(200);
     const htmlDefault = await homeDefault.text();
     expect(htmlDefault).toContain("https://jobs.ai-kit.net/og-image.svg");
-    expect(htmlDefault).toContain('"@type":"JobPosting"');
+    expect(htmlDefault).toContain('"@type":"ItemList"');
+    expect(htmlDefault).toContain('"@type":"ListItem"');
+    expect(htmlDefault).not.toContain('"@type":"JobPosting"');
+    expect(htmlDefault).not.toContain("'@type': 'JobPosting'");
     expect(htmlDefault).not.toContain("googletagmanager.com");
     expect(htmlDefault).not.toContain("google-site-verification");
 
