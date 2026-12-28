@@ -16,7 +16,12 @@ const NON_JOB_PATH_SEGMENTS = new Set([
   "blog-post",
   "blog-posts",
   "blogs",
+  "case-studies",
+  "case-study",
+  "case_study",
   "culture",
+  "customer-stories",
+  "customer-story",
   "faq",
   "faqs",
   "insights",
@@ -42,7 +47,25 @@ export interface NonJobInput {
   companyDomain?: string | null | undefined;
 }
 
-export type NonJobReason = "title_equals_department" | "question_title" | "non_job_path" | "generic_company_name";
+export type NonJobReason =
+  | "title_equals_department"
+  | "question_title"
+  | "non_job_path"
+  | "non_job_title"
+  | "generic_company_name";
+
+const NON_JOB_TITLE_PATTERNS: readonly RegExp[] = [
+  /^(?:engineering culture|company culture|open roles|open positions|about us|careers|developers|engineering\d+)$/i,
+  /^\d+\.\s+.*\brejection\b/i,
+  /^why teams choose\b/i,
+  /\b(?:raises \$[\d.]+[mb]\b|announces (?:[a-z]+\s+){0,2}(?:series [a-z]|funding|partnership|acquisition))\b/i,
+];
+
+function isNonJobTitle(title: string): boolean {
+  const trimmed = title.trim();
+  if (!trimmed) return false;
+  return NON_JOB_TITLE_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
 
 export function nonJobPathSegment(applyTarget: string | null | undefined): string | null {
   const raw = (applyTarget ?? "").trim();
@@ -62,7 +85,13 @@ export function nonJobPathSegment(applyTarget: string | null | undefined): strin
   }
   for (const segment of decoded.split("/")) {
     const normalized = segment.trim().toLowerCase();
-    if (NON_JOB_PATH_SEGMENTS.has(normalized)) return normalized;
+    if (
+      NON_JOB_PATH_SEGMENTS.has(normalized) ||
+      normalized.endsWith("-case-study") ||
+      normalized.endsWith("-case-studies")
+    ) {
+      return normalized;
+    }
   }
   return null;
 }
@@ -79,6 +108,7 @@ export function nonJobReason(input: NonJobInput): NonJobReason | null {
     return "title_equals_department";
   }
   if (title.endsWith("?") || title.endsWith("？")) return "question_title";
+  if (isNonJobTitle(title)) return "non_job_title";
   if (nonJobPathSegment(input.applyTarget)) return "non_job_path";
   if (isGenericCompanyLabel(input.companyName) && !(input.companyDomain && input.companyDomain.trim())) {
     return "generic_company_name";

@@ -305,8 +305,8 @@ export class JobExtractorAgent extends BaseAgent {
     const titleLower = title.toLowerCase();
     const textLower = text.toLowerCase();
 
-    // 1. Internships check (in title first)
-    if (titleLower.includes("intern") || titleLower.includes("co-op") || titleLower.includes("trainee")) {
+    // 1. Internships check (word-boundary so "International"/"Internal" never match)
+    if (/\b(?:intern|interns|internship|co-op|trainee)\b/.test(titleLower)) {
       return "intern";
     }
 
@@ -353,12 +353,9 @@ export class JobExtractorAgent extends BaseAgent {
       return "founding";
     }
 
-    // 4. Lead / Principal / Staff in title
+    // 4. Lead / Principal / Staff / Manager leadership in title
     if (
-      titleLower.includes("lead") ||
-      titleLower.includes("principal") ||
-      titleLower.includes("staff") ||
-      titleLower.includes("architect")
+      /\b(?:lead|principal|staff|architect|group product manager|engineering manager)\b/.test(titleLower)
     ) {
       return "lead";
     }
@@ -397,7 +394,7 @@ export class JobExtractorAgent extends BaseAgent {
       return "new_grad";
     }
 
-    if (textLower.includes("internship") || textLower.includes("co-op")) {
+    if (/\b(?:internship|co-op)\b/.test(textLower)) {
       return "intern";
     }
 
@@ -610,7 +607,7 @@ export class JobExtractorAgent extends BaseAgent {
     const lower = text.toLowerCase();
     if (lower.includes("part-time") || lower.includes("part time")) return "part-time";
     if (lower.includes("contract") || lower.includes("freelance")) return "contract";
-    if (lower.includes("intern")) return "internship";
+    if (/\b(?:intern|interns|internship|co-op)\b/.test(lower)) return "internship";
     return "full-time";
   }
 
