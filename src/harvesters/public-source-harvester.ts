@@ -129,8 +129,8 @@ function detectTechStackFromText(text: string): string[] {
 
 export function inferSeniority(title: string): SeniorityLevel {
   const t = title.toLowerCase();
-  // 1. Internships
-  if (t.includes("intern") || t.includes("co-op") || t.includes("trainee")) return "intern";
+  // 1. Internships (word-boundary so "International"/"Internal"/"Internet" never match)
+  if (/\b(?:intern|interns|internship|co-op|trainee)\b/.test(t)) return "intern";
 
   // 2. New Grad / Early Career / Entry Level (check before senior / lead to avoid false positives)
   if (
@@ -171,8 +171,12 @@ export function inferSeniority(title: string): SeniorityLevel {
   // 4. Founding / Executive
   if (t.includes("founding") || t.includes("founder") || t.includes("head of") || t.includes("director")) return "founding";
 
-  // 5. Staff / Lead / Principal
-  if (t.includes("staff") || t.includes("principal") || t.includes("lead") || t.includes("architect")) return "lead";
+  // 5. Staff / Lead / Principal / Senior People-Product Leadership
+  if (
+    /\b(?:staff|principal|lead|architect|group product manager|engineering manager)\b/.test(t)
+  ) {
+    return "lead";
+  }
 
   // 6. Senior
   if (t.includes("senior") || t.includes("sr.") || t.includes("sr ")) return "senior";

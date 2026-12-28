@@ -37,6 +37,7 @@ const EMPTY_REASONS: Record<NonJobReason, number> = {
   title_equals_department: 0,
   question_title: 0,
   non_job_path: 0,
+  non_job_title: 0,
   generic_company_name: 0,
 };
 

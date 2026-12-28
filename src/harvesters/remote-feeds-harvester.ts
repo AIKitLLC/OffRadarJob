@@ -116,7 +116,7 @@ function stripHtmlTags(raw: string | null | undefined, maxLen = 320): string {
 function normalizeEmploymentType(raw: string | null | undefined): EmploymentType {
   const s = (raw ?? "").toLowerCase().trim();
   if (!s) return "full-time";
-  if (s.includes("intern") || s.includes("werkstudent") || s.includes("co-op")) return "internship";
+  if (/\b(?:intern|interns|internship|werkstudent|co-op)\b/.test(s)) return "internship";
   if (s.includes("part")) return "part-time";
   if (s.includes("contract") || s.includes("freelance") || s.includes("temp") || s.includes("consult")) {
     return "contract";

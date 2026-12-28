@@ -309,7 +309,7 @@ export function inferIsTechRole(title: string): boolean {
 
 export function normalizeEmploymentType(raw: string | null | undefined): "full-time" | "part-time" | "contract" | "internship" | "other" {
   const lower = (raw ?? "").trim().toLowerCase().replace(/_/g, "-");
-  if (lower.includes("intern") || lower.includes("co-op")) return "internship";
+  if (/\b(?:intern|interns|internship|co-op)\b/.test(lower)) return "internship";
   if (lower.includes("part")) return "part-time";
   if (lower.includes("contract") || lower.includes("freelance") || lower.includes("temp")) return "contract";
   if (lower.includes("full")) return "full-time";
