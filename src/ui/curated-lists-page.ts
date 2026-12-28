@@ -408,6 +408,7 @@ export function renderCuratedListsIndexHtml(
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${escapeHtml(pageTitle)}</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <meta name="description" content="${escapeHtml(pageDescription)}">
   <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
   <link rel="alternate" type="application/json" href="${escapeHtml(apiUrl)}" title="Curated Lists JSON Index">
@@ -473,6 +474,8 @@ export function renderCuratedListDetailHtml(
   const feedUrl = `${base}/lists/${list.slug}/feed.xml`;
   const pageTitle = `${list.title} | OffRadarJob Curated Lists`;
   const ogDescription = `${list.description} (${list.totalItems} open ${list.totalItems === 1 ? "role" : "roles"})`;
+  const robotsMeta =
+    list.totalItems === 0 ? '\n  <meta name="robots" content="noindex,follow">' : "";
 
   const jsonLd = safeJsonLd({
     "@context": "https://schema.org",
@@ -589,6 +592,7 @@ export function renderCuratedListDetailHtml(
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${escapeHtml(pageTitle)}</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">${robotsMeta}
   <meta name="description" content="${escapeHtml(list.description)}">
   <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
   <link rel="alternate" type="application/rss+xml" href="${escapeHtml(feedUrl)}" title="${escapeHtml(`${list.title} RSS Feed`)}">

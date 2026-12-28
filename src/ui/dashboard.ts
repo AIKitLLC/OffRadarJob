@@ -102,6 +102,7 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OffRadarJob — Direct-Hire Startup, US-Midwest &amp; Worldwide Remote Tech Jobs</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <meta name="description" content="Direct-hire startup, US-Midwest, and worldwide remote engineering jobs with USD salary signals, open CC0/MIT data, RSS feeds, and no-login MCP access.">
   <link rel="canonical" href="https://jobs.ai-kit.net/">${gscMeta}
   <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM and AI Agent Guide">
@@ -1149,8 +1150,8 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       <div class="brand" style="display:flex;align-items:center;gap:12px;">
         <span class="brand-mark">${renderProjectLogo("offradarjob", { size: 22 })}</span>
         <div>
-          <h1>OffRadarJob Gatherer</h1>
-          <p>Direct-Hire Micro-Companies, US Hubs &amp; All-Type Remote Jobs</p>
+          <h1>OffRadarJob — Direct-Hire &amp; Remote Tech Jobs</h1>
+          <p>Verified startup, US-Midwest &amp; all-type remote roles with open data and no-login MCP</p>
         </div>
       </div>
       <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -1753,7 +1754,7 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
       </div>
 
       <div style="background: rgba(168, 85, 247, 0.08); border: 1px solid rgba(168, 85, 247, 0.25); border-radius: 8px; padding: 12px; font-size: 12px; color: #d8b4fe; line-height: 1.6;">
-        <strong>No-Login Public Read-Only + 18 MCP 2026-07-28 Tools</strong> (stateless, server card at <code>/.well-known/mcp/server-card.json</code>, guide at <a href="/agents.html" style="color: #7dd3fc;">/agents.html</a>): Public read-only tools (<code>search_jobs</code>, <code>get_job_details</code>, <code>list_companies</code>, <code>list_target_groups</code>, <code>get_realtime_jd_ranking_report</code>, <code>query_market_analytics</code> via <code>rul-sqlite</code> v0.3.0 WASM, and public <code>batch_execute</code>) work without a token. Sign in for personal CV, alert, subscription, profile, and feedback tools (<code>list_user_cvs</code>, <code>tailor_cv_for_job</code>, <code>save_cv_version</code>, <code>submit_llm_feedback</code>, <code>get_daily_digest</code>, <code>manage_job_subscription</code>, <code>optimize_cv_with_decision_api</code>, <code>rank_jobs_for_profile</code>, <code>save_candidate_profile</code>, <code>save_job_filter</code>, <code>list_new_match_alerts</code>).
+        <strong>No-Login Public Read-Only + 26 MCP 2026-07-28 Tools</strong> (stateless, server card at <code>/.well-known/mcp/server-card.json</code>, guide at <a href="/agents.html" style="color: #7dd3fc;">/agents.html</a>): Public read-only tools (<code>search_jobs</code>, <code>get_job_details</code>, <code>list_companies</code>, <code>list_target_groups</code>, <code>get_realtime_jd_ranking_report</code>, <code>query_market_analytics</code> via <code>rul-sqlite</code> v0.3.0 WASM, and public <code>batch_execute</code>) work without a token. Sign in for personal CV, alert, subscription, profile, and feedback tools (<code>list_user_cvs</code>, <code>tailor_cv_for_job</code>, <code>save_cv_version</code>, <code>submit_llm_feedback</code>, <code>get_daily_digest</code>, <code>manage_job_subscription</code>, <code>optimize_cv_with_decision_api</code>, <code>rank_jobs_for_profile</code>, <code>save_candidate_profile</code>, <code>save_job_filter</code>, <code>list_new_match_alerts</code>).
       </div>
 
       <!-- AI System Prompt & Proactive Feedback Protocol -->

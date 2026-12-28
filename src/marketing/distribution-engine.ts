@@ -124,6 +124,7 @@ export interface LiveVerificationResult {
   checkedAtUtc: string;
   redirects: number;
   pageTitle?: string | null;
+  titleDriftWarning?: boolean;
 }
 
 export interface DistributionDraft {
@@ -134,7 +135,7 @@ export interface DistributionDraft {
   body: string;
   ctaUrl: string;
   featuredJobIds: string[];
-  status: "DRAFT_NEEDS_GO";
+  status: "DRAFT_NEEDS_GO" | "SKIPPED_HONESTLY";
 }
 
 export interface WeightedCandidateScore {
@@ -579,12 +580,48 @@ export interface VerifyUrlsOptions {
   nowMs?: number | undefined;
 }
 
+const TITLE_STOPWORDS = new Set([
+  "the", "and", "for", "with", "from", "job", "jobs", "apply", "application",
+  "careers", "career", "remote", "inc", "llc", "ltd", "corp", "com", "org",
+  "role", "position", "opening", "open", "team", "hiring", "work", "new",
+]);
+
+/**
+ * Removes quoted JSON i18n dictionary entries like `"Page Not Found":""` so
+ * SSR translation bundles do not trigger false tombstone rejections.
+ */
+export function stripJsonI18nStubs(text: string): string {
+  return text.replace(
+    /"[^"\n]{0,60}(?:not[\s_-]*found|404|expired|closed|no[\s_-]*longer)[^"\n]{0,60}"\s*:\s*"[^"\n]{0,120}"/gi,
+    " "
+  );
+}
+
+/**
+ * Detects severe mismatch between an expected job title and the live HTML <title>,
+ * surfacing reused URLs or generic portal redirects without failing valid ATS pages.
+ */
+export function hasSevereTitleDrift(expectedTitle: string, pageTitle: string): boolean {
+  const tokenize = (s: string): string[] =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9+#]+/g, " ")
+      .split(/\s+/)
+      .filter((t) => t.length >= 3 && !TITLE_STOPWORDS.has(t));
+
+  const expectedTokens = Array.from(new Set(tokenize(expectedTitle)));
+  if (expectedTokens.length < 2) return false;
+  const pageTokenSet = new Set(tokenize(pageTitle));
+  if (pageTokenSet.size === 0) return true;
+  return !expectedTokens.some((tok) => pageTokenSet.has(tok));
+}
+
 /**
  * Verifies featured apply URLs live using manual per-hop redirect SSRF validation.
  * Only marks ok=true on HTTP 200 with non-empty, non-tombstone body content.
  */
 export async function verifyApplyUrlsLive(
-  candidates: readonly Pick<CleanRoleCandidate, "id" | "applyTarget">[],
+  candidates: readonly Pick<CleanRoleCandidate, "id" | "applyTarget" | "title">[] | readonly Pick<CleanRoleCandidate, "id" | "applyTarget">[],
   opts: VerifyUrlsOptions = {}
 ): Promise<LiveVerificationResult[]> {
   const fetchFn = opts.fetchImpl ?? globalThis.fetch;
@@ -712,7 +749,8 @@ export async function verifyApplyUrlsLive(
           break;
         }
 
-        if (TOMBSTONE_RE.test(textOnly)) {
+        const tombstoneScanText = stripJsonI18nStubs(textOnly);
+        if (TOMBSTONE_RE.test(tombstoneScanText)) {
           finalResult = {
             jobId: candidate.id,
             applyTarget: candidate.applyTarget,
@@ -727,6 +765,12 @@ export async function verifyApplyUrlsLive(
           break;
         }
 
+        const expectedTitle = "title" in candidate && typeof candidate.title === "string"
+          ? candidate.title
+          : null;
+        const titleDriftWarning =
+          expectedTitle && pageTitle ? hasSevereTitleDrift(expectedTitle, pageTitle) : false;
+
         finalResult = {
           jobId: candidate.id,
           applyTarget: candidate.applyTarget,
@@ -737,6 +781,7 @@ export async function verifyApplyUrlsLive(
           checkedAtUtc,
           redirects,
           pageTitle,
+          ...(titleDriftWarning ? { titleDriftWarning: true } : {}),
         };
       } catch (err) {
         const msg = err instanceof Error ? err.name || err.message : "fetch_error";
@@ -801,7 +846,7 @@ export function generateDistributionBatch(
       title: `Worldwide Remote Tech Roles (checked ${d})`,
       ctaUrl: `${base}/lists/worldwide-remote`,
       featuredJobIds: ww.map((r) => r.id),
-      status: "DRAFT_NEEDS_GO",
+      status: ww.length > 0 ? "DRAFT_NEEDS_GO" : "SKIPPED_HONESTLY",
       body: ww.length > 0
         ? [
             `Here are ${ww.length} direct-hire worldwide remote tech roles with live apply links:`,
@@ -820,7 +865,7 @@ export function generateDistributionBatch(
       title: `US-Midwest Direct-Hire Tech Roles (checked ${d})`,
       ctaUrl: `${base}/lists/midwest-gems`,
       featuredJobIds: mw.map((r) => r.id),
-      status: "DRAFT_NEEDS_GO",
+      status: mw.length > 0 ? "DRAFT_NEEDS_GO" : "SKIPPED_HONESTLY",
       body: mw.length > 0
         ? [
             `${mw.length} direct-hire tech roles at US-Midwest teams:`,
@@ -839,7 +884,7 @@ export function generateDistributionBatch(
       title: `New Grad & Early-Career Direct ATS Roles (checked ${d})`,
       ctaUrl: `${base}/lists/new-grad-off-radar`,
       featuredJobIds: ng.map((r) => r.id),
-      status: "DRAFT_NEEDS_GO",
+      status: ng.length > 0 ? "DRAFT_NEEDS_GO" : "SKIPPED_HONESTLY",
       body: ng.length > 0
         ? [
             `${ng.length} new grad and early-career roles with direct employer apply links:`,

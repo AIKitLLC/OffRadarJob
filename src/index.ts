@@ -1005,25 +1005,62 @@ export default {
       });
     }
 
+    const loadCommunityDataset = () =>
+      getOrSetKvCache(env, "community:lists:dataset:v1", 300, async () => {
+        const [jobs, companies] = await Promise.all([
+          jobRepo.list({ limit: 500, techOnly: false, includeRawContent: false }),
+          companyRepo.list(500),
+        ]);
+        return { jobs, companies };
+      });
+
+    if (path === "/favicon.svg" && request.method === "GET") {
+      const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="OffRadarJob">
+  <rect width="64" height="64" rx="16" fill="#0f172a"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="none" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="2"/>
+  <g fill="none" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="32" cy="32" r="19"/>
+    <circle cx="32" cy="32" r="10.5"/>
+    <path d="M32 32l13-13"/>
+    <circle cx="32" cy="32" r="3.2" fill="#38bdf8" stroke="none"/>
+  </g>
+</svg>`;
+      return new Response(svg, {
+        headers: {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=86400, s-maxage=604800",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+
+    if (path === "/favicon.ico" && request.method === "GET") {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: "/favicon.svg",
+          "Cache-Control": "public, max-age=86400, s-maxage=604800",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+
     if (path === "/sitemap.xml" && request.method === "GET") {
-      const xml = await getOrSetKvCache(env, "seo:sitemap:v3", 600, async () => {
+      const xml = await getOrSetKvCache(env, "seo:sitemap:v4", 600, async () => {
+        let indexableListSlugs: readonly string[] = CURATED_LIST_SLUGS;
+        try {
+          const { jobs, companies } = await loadCommunityDataset();
+          const { summaries } = buildAllCuratedLists({ jobs, companies });
+          indexableListSlugs = summaries.filter((s) => s.count > 0).map((s) => s.slug);
+        } catch {
+          // Fallback to declared slugs only if dataset load fails unexpectedly.
+        }
         const urls = [
           `${CANONICAL_SITE_URL}/`,
           `${CANONICAL_SITE_URL}/lists`,
-          ...CURATED_LIST_SLUGS.map((slug) => `${CANONICAL_SITE_URL}/lists/${slug}`),
+          ...indexableListSlugs.map((slug) => `${CANONICAL_SITE_URL}/lists/${slug}`),
           `${CANONICAL_SITE_URL}/agents.html`,
-          `${CANONICAL_SITE_URL}/?region=midwest`,
-          `${CANONICAL_SITE_URL}/?region=west`,
-          `${CANONICAL_SITE_URL}/?region=northeast`,
-          `${CANONICAL_SITE_URL}/?region=south`,
-          `${CANONICAL_SITE_URL}/?region=mountain`,
-          `${CANONICAL_SITE_URL}/?region=remote`,
-          `${CANONICAL_SITE_URL}/?remote_scope=all_remote`,
-          `${CANONICAL_SITE_URL}/?remote_scope=worldwide`,
-          `${CANONICAL_SITE_URL}/?remote_scope=us_only`,
-          `${CANONICAL_SITE_URL}/?remote_scope=hybrid`,
-          `${CANONICAL_SITE_URL}/?employment_type=contract`,
-          `${CANONICAL_SITE_URL}/?seniority=entry`,
         ];
         const entries = urls
           .map(
@@ -1761,14 +1798,7 @@ export default {
       request,
       path,
       origin: resolvePublicOrigin(url),
-      loadDataset: () =>
-        getOrSetKvCache(env, "community:lists:dataset:v1", 300, async () => {
-          const [jobs, companies] = await Promise.all([
-            jobRepo.list({ limit: 500, techOnly: false, includeRawContent: false }),
-            companyRepo.list(500),
-          ]);
-          return { jobs, companies };
-        }),
+      loadDataset: loadCommunityDataset,
     });
     if (communityResponse) return communityResponse;
 
