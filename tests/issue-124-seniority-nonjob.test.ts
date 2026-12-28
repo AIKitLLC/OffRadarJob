@@ -46,13 +46,13 @@ describe("Issue #124 Part 2: Seniority word-boundary and non-job page/headline g
         title: "Case study summary",
         applyTarget: "https://popl.co/pages/acosta-group-case-study",
       })
-    ).toBe("non_job_path");
+    ).toBe("non_job_title");
     expect(
       nonJobReason({
         title: "Customer overview",
         applyTarget: "https://popl.co/pages/safeware-case-studies",
       })
-    ).toBe("non_job_path");
+    ).toBe("non_job_title");
     expect(nonJobReason({ title: "Why teams choose Popl for event lead capture" })).toBe("non_job_title");
     expect(nonJobReason({ title: "5. Internal Candidate Rejection" })).toBe("non_job_title");
     expect(nonJobReason({ title: "Engineering Culture" })).toBe("non_job_title");

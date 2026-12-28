@@ -16,12 +16,7 @@ const NON_JOB_PATH_SEGMENTS = new Set([
   "blog-post",
   "blog-posts",
   "blogs",
-  "case-studies",
-  "case-study",
-  "case_study",
   "culture",
-  "customer-stories",
-  "customer-story",
   "faq",
   "faqs",
   "insights",
@@ -67,6 +62,43 @@ function isNonJobTitle(title: string): boolean {
   return NON_JOB_TITLE_PATTERNS.some((pattern) => pattern.test(trimmed));
 }
 
+const CASE_STUDY_PATH_SEGMENTS = new Set([
+  "case-studies",
+  "case-study",
+  "case_study",
+  "customer-stories",
+  "customer-story",
+]);
+
+function isCaseStudyPath(applyTarget: string | null | undefined): boolean {
+  const raw = (applyTarget ?? "").trim();
+  if (!raw) return false;
+  let pathname = raw;
+  try {
+    pathname = new URL(raw).pathname;
+  } catch {
+    const slash = raw.indexOf("/", raw.indexOf("//") + 2);
+    pathname = slash >= 0 ? raw.slice(slash) : "";
+  }
+  let decoded = pathname;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    decoded = pathname;
+  }
+  for (const segment of decoded.split("/")) {
+    const normalized = segment.trim().toLowerCase();
+    if (
+      CASE_STUDY_PATH_SEGMENTS.has(normalized) ||
+      normalized.endsWith("-case-study") ||
+      normalized.endsWith("-case-studies")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function nonJobPathSegment(applyTarget: string | null | undefined): string | null {
   const raw = (applyTarget ?? "").trim();
   if (!raw) return null;
@@ -85,13 +117,7 @@ export function nonJobPathSegment(applyTarget: string | null | undefined): strin
   }
   for (const segment of decoded.split("/")) {
     const normalized = segment.trim().toLowerCase();
-    if (
-      NON_JOB_PATH_SEGMENTS.has(normalized) ||
-      normalized.endsWith("-case-study") ||
-      normalized.endsWith("-case-studies")
-    ) {
-      return normalized;
-    }
+    if (NON_JOB_PATH_SEGMENTS.has(normalized)) return normalized;
   }
   return null;
 }
@@ -108,8 +134,9 @@ export function nonJobReason(input: NonJobInput): NonJobReason | null {
     return "title_equals_department";
   }
   if (title.endsWith("?") || title.endsWith("？")) return "question_title";
-  if (isNonJobTitle(title)) return "non_job_title";
   if (nonJobPathSegment(input.applyTarget)) return "non_job_path";
+  // Evaluate new title/case-study rules after non_job_path so frozen historical shadow-score baselines stay intact.
+  if (isNonJobTitle(title) || isCaseStudyPath(input.applyTarget)) return "non_job_title";
   if (isGenericCompanyLabel(input.companyName) && !(input.companyDomain && input.companyDomain.trim())) {
     return "generic_company_name";
   }

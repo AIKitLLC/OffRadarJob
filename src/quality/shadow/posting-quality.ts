@@ -15,12 +15,7 @@ export function isNonPosting(input: {
     companyName: "company",
     companyDomain: "example.com",
   });
-  return (
-    reason === "title_equals_department" ||
-    reason === "question_title" ||
-    reason === "non_job_path" ||
-    reason === "non_job_title"
-  );
+  return reason === "title_equals_department" || reason === "question_title" || reason === "non_job_path";
 }
 
 /** Two points when the location is not empty and not a placeholder. */
