@@ -108,7 +108,8 @@ const WORLDWIDE_RE = /\b(worldwide|work from anywhere|anywhere in the world|anyw
 const AMERICAS_RE = /\b(americas|north america|us\s*(?:&|and|\/)\s*canada|canada\s*(?:&|and|\/)\s*us|latam|latin america|south america|us,\s*canada)\b/i;
 const EMEA_RE = /\b(emea|eu_only|eu[- ]only|european union|\beurope\b|\beu\b|uk\s*(?:&|and|\/)\s*eu|eu\s*(?:&|and|\/)\s*uk|cet\s*hours|gmt\s*\/\s*cet|europe[- ]remote|remote\s*[-–—/(]*\s*(?:uk|eu|europe|emea))\b/i;
 const APAC_RE = /\b(apac|vietnam_only|vietnam[- ]only|\bvietnam\b|southeast asia|\bsea\b|\basia\b|australia|new zealand|aest|singapore|japan|india[- ]remote|remote\s*[-–—/(]*\s*(?:apac|asia|australia|vietnam|india|singapore|japan))\b/i;
-const US_ONLY_RE = /\b(us_only|us[- ]only|us_midwest|us[- ]midwest|usa[- ]only|united states only|remote\s*[-–—/(]*\s*(?:us|usa|u\.s\.|u\.s\.a\.|united states)|remote\s+in\s+(?:the\s+)?(?:us|usa|united states)|all\s+50\s+states|50\s+states|within\s+the\s+(?:us|united states)|u\.s\.\s+remote|midwest\s+remote)\b/i;
+const EXPLICIT_US_ONLY_RE = /\b(us_only|us[- ]only|us_midwest|us[- ]midwest|usa[- ]only|united states only|us[- ]based(?:\s+applicants)?\s+only|all\s+50\s+states|50\s+states|within\s+(?:the\s+)?(?:us|usa|united states))\b/i;
+const US_ONLY_RE = /\b(us_only|us[- ]only|us_midwest|us[- ]midwest|usa[- ]only|united states only|us[- ]based(?:\s+applicants)?\s+only|all\s+50\s+states|50\s+states|within\s+(?:the\s+)?(?:us|usa|united states)|remote\s*[-–—/(,:;]*\s*(?:within\s+)?(?:the\s+)?(?:us|usa|u\.s\.|u\.s\.a\.|united states)|(?:us|usa|u\.s\.|u\.s\.a\.|united states)\s*[-–—/(,:;]*\s*remote|remote\s+in\s+(?:the\s+)?(?:us|usa|united states)|u\.s\.\s+remote|midwest\s+remote|anywhere,?\s+(?:in\s+)?(?:the\s+)?(?:us|usa|united states))\b/i;
 const TIMEZONE_RE = /\b(timezone|time[- ]zone|overlap\s+with|us\s+hours|est\s*[-–/]\s*pst|pst\s*[-–/]\s*est|\b(?:est|edt|cst|cdt|mst|mdt|pst|pdt)\b(?:\s*(?:timezone|time|hours|only|overlap))?|utc\s*[+-]\s*\d{1,2}|gmt\s*[+-]\s*\d{1,2})\b/i;
 const REMOTE_GENERIC_RE = /\b(remote|work from home|wfh|telecommute|distributed team|remote-first|remote first)\b/i;
 const ONSITE_RE = /\b(on[- ]?site|in[- ]?office|in[- ]?person)\b/i;
@@ -182,6 +183,9 @@ export function classifyRemoteWork(input: RemoteClassificationInput): RemoteClas
     return { isRemote: false, remoteScope: "onsite", isAsyncFriendly, isWorldwide: false };
   }
 
+  if (EXPLICIT_US_ONLY_RE.test(primary)) {
+    return { isRemote: true, remoteScope: "us_only", isAsyncFriendly, isWorldwide: false };
+  }
   if (WORLDWIDE_RE.test(primary)) {
     return { isRemote: true, remoteScope: "worldwide", isAsyncFriendly, isWorldwide: true };
   }
@@ -213,7 +217,7 @@ export function classifyRemoteWork(input: RemoteClassificationInput): RemoteClas
     if (HYBRID_RE.test(description)) {
       return { isRemote: true, remoteScope: "hybrid", isAsyncFriendly, isWorldwide: false };
     }
-    if (US_ONLY_RE.test(description)) {
+    if (US_ONLY_RE.test(description) && !AMERICAS_RE.test(description)) {
       return { isRemote: true, remoteScope: "us_only", isAsyncFriendly, isWorldwide: false };
     }
     if (AMERICAS_RE.test(description)) {
@@ -277,7 +281,7 @@ export function buildRemoteScopeSqlCondition(filter: RemoteScopeFilter): string 
     case "hybrid":
       return `(${scopeExpr} = 'hybrid' OR ${combinedExpr} LIKE '%hybrid%' OR ${combinedExpr} LIKE '%remote-flexible%' OR ${combinedExpr} LIKE '%flexible office%')`;
     case "us_only":
-      return `(j.is_remote = 1 AND (${scopeExpr} IN ('us_only', 'us-only', 'us_midwest', 'us-midwest') OR ${locExpr} LIKE '%remote (us)%' OR ${locExpr} LIKE '%remote - us%' OR ${locExpr} LIKE '%united states only%' OR ${locExpr} LIKE '%usa only%' OR ${locExpr} LIKE '%50 states%'))`;
+      return `(j.is_remote = 1 AND (${scopeExpr} IN ('us_only', 'us-only', 'us_midwest', 'us-midwest') OR ${locExpr} LIKE '%remote (us)%' OR ${locExpr} LIKE '%remote - us%' OR ${locExpr} LIKE '%remote, united states%' OR ${locExpr} LIKE '%remote (united states)%' OR ${locExpr} LIKE '%united states (remote)%' OR ${locExpr} LIKE '%united states only%' OR ${locExpr} LIKE '%us only%' OR ${locExpr} LIKE '%us-only%' OR ${locExpr} LIKE '%us-based%' OR ${locExpr} LIKE '%anywhere, united states%' OR ${locExpr} LIKE '%remote within united states%' OR ${locExpr} LIKE '%usa only%' OR ${locExpr} LIKE '%50 states%'))`;
     case "americas":
       return `(j.is_remote = 1 AND (${scopeExpr} IN ('americas', 'north_america', 'latam', 'us_canada') OR ${combinedExpr} LIKE '%americas%' OR ${combinedExpr} LIKE '%north america%' OR ${combinedExpr} LIKE '%latam%' OR ${combinedExpr} LIKE '%latin america%' OR ${combinedExpr} LIKE '%us & canada%' OR ${combinedExpr} LIKE '%us/canada%'))`;
     case "emea_eu":
@@ -287,6 +291,6 @@ export function buildRemoteScopeSqlCondition(filter: RemoteScopeFilter): string 
     case "timezone_bound":
       return `(j.is_remote = 1 AND (${scopeExpr} IN ('timezone_bound', 'timezone') OR ${combinedExpr} LIKE '%timezone%' OR ${combinedExpr} LIKE '%time zone%' OR ${combinedExpr} LIKE '%utc+%' OR ${combinedExpr} LIKE '%utc-%' OR ${combinedExpr} LIKE '%us hours%'))`;
     case "worldwide":
-      return `(j.is_remote = 1 AND ${scopeExpr} IN ('', 'worldwide', 'anywhere', 'global') AND ${locExpr} NOT LIKE '%remote (us)%' AND ${locExpr} NOT LIKE '%remote - us%' AND ${locExpr} NOT LIKE '%united states only%' AND ${locExpr} NOT LIKE '%usa only%' AND ${combinedExpr} NOT LIKE '%hybrid%' AND ${combinedExpr} NOT LIKE '%americas%' AND ${combinedExpr} NOT LIKE '%north america%' AND ${combinedExpr} NOT LIKE '%latam%' AND ${combinedExpr} NOT LIKE '%emea%' AND ${combinedExpr} NOT LIKE '%europe%' AND ${combinedExpr} NOT LIKE '%apac%' AND ${combinedExpr} NOT LIKE '%vietnam%' AND ${combinedExpr} NOT LIKE '%timezone%' AND ${combinedExpr} NOT LIKE '%time zone%')`;
+      return `(j.is_remote = 1 AND ${scopeExpr} IN ('', 'worldwide', 'anywhere', 'global') AND ${locExpr} NOT LIKE '%remote (us)%' AND ${locExpr} NOT LIKE '%remote - us%' AND ${locExpr} NOT LIKE '%remote, united states%' AND ${locExpr} NOT LIKE '%remote (united states)%' AND ${locExpr} NOT LIKE '%united states (remote)%' AND ${locExpr} NOT LIKE '%united states only%' AND ${locExpr} NOT LIKE '%us only%' AND ${locExpr} NOT LIKE '%us-only%' AND ${locExpr} NOT LIKE '%us-based%' AND ${locExpr} NOT LIKE '%anywhere, united states%' AND ${locExpr} NOT LIKE '%remote within united states%' AND ${locExpr} NOT LIKE '%usa only%' AND ${combinedExpr} NOT LIKE '%hybrid%' AND ${combinedExpr} NOT LIKE '%americas%' AND ${combinedExpr} NOT LIKE '%north america%' AND ${combinedExpr} NOT LIKE '%latam%' AND ${combinedExpr} NOT LIKE '%emea%' AND ${combinedExpr} NOT LIKE '%europe%' AND ${combinedExpr} NOT LIKE '%apac%' AND ${combinedExpr} NOT LIKE '%vietnam%' AND ${combinedExpr} NOT LIKE '%timezone%' AND ${combinedExpr} NOT LIKE '%time zone%')`;
   }
 }

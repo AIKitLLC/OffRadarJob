@@ -334,6 +334,14 @@ function detectFromText(text: string, rawText: string): "midwest" | "west" | "no
   return null;
 }
 
+const EXPLICIT_NON_US_LOCATION_RE =
+  /\b(london|united kingdom|uk|amsterdam|netherlands|berlin|munich|germany|paris|france|dublin|ireland|zurich|switzerland|stockholm|sweden|warsaw|poland|madrid|barcelona|spain|milan|rome|italy|lisbon|portugal|sao paulo|brazil|buenos aires|argentina|mexico city|mexico|toronto|vancouver|montreal|canada|tokyo|japan|singapore|sydney|melbourne|australia|bengaluru|bangalore|mumbai|india|tel aviv|israel|shanghai|beijing|china|seoul|korea|vietnam|hanoi|ho chi minh|emea|europe|eu|apac|latam)\b/i;
+
+export function isExplicitNonUsLocation(location: string | null | undefined): boolean {
+  if (!location || !location.trim()) return false;
+  return EXPLICIT_NON_US_LOCATION_RE.test(location);
+}
+
 export function detectUsRegion(
   location?: string | null,
   locationHint?: string | null,
@@ -344,6 +352,10 @@ export function detectUsRegion(
   if (location && location.trim()) {
     const fromLoc = detectFromText(location, location);
     if (fromLoc) return fromLoc;
+    // Do not fall back to a company's Midwest/US locationHint when the job itself names a non-US location.
+    if (isExplicitNonUsLocation(location)) {
+      return isRemote || /\bremote\b/i.test(location) ? "remote" : "other";
+    }
   }
 
   // 2. Explicit remoteScope
@@ -790,59 +802,229 @@ export class CareerPageRepository {
   }
 }
 
+const MIDWEST_TERMS = [
+  "midwest",
+  "illinois",
+  "indiana",
+  "wisconsin",
+  "minnesota",
+  "ohio",
+  "michigan",
+  "missouri",
+  "iowa",
+  "kansas",
+  "nebraska",
+  "north dakota",
+  "south dakota",
+  "chicago",
+  "indianapolis",
+  "minneapolis",
+  "madison",
+  "cincinnati",
+  "columbus",
+  "cleveland",
+  "detroit",
+  "ann arbor",
+  "milwaukee",
+  "st. louis",
+  "des moines",
+  "omaha",
+  "fargo",
+  "sioux falls",
+] as const;
+
+const MIDWEST_STATE_CODES = ["il", "in", "wi", "mn", "oh", "mi", "mo", "ia", "ks", "ne", "nd", "sd"] as const;
+
+function buildMidwestMatchSql(textExpr: string, codeExpr: string): string {
+  const termChecks = MIDWEST_TERMS.map((t) => `${textExpr} LIKE '%${t}%'`);
+  const codeChecks = MIDWEST_STATE_CODES.flatMap((c) => [
+    `${codeExpr} LIKE '%, ${c} %'`,
+    `${codeExpr} LIKE '%, ${c},%'`,
+    `${codeExpr} LIKE '%, ${c}'`,
+  ]);
+  return `(${[...termChecks, ...codeChecks].join(" OR ")})`;
+}
+
+const JOB_MIDWEST_SQL_CONDITION = buildMidwestMatchSql(
+  "(COALESCE(j.location,'')||' '||COALESCE(j.remote_scope,''))",
+  "(' '||COALESCE(j.location,''))"
+);
+
+const COMPANY_MIDWEST_HINT_SQL_CONDITION = buildMidwestMatchSql(
+  "COALESCE(c.location_hint,'')",
+  "(' '||COALESCE(c.location_hint,''))"
+);
+
+const JOB_NON_MIDWEST_REGION_TOKENS = [
+  "west coast",
+  "california",
+  "san francisco",
+  "silicon valley",
+  "san jose",
+  "los angeles",
+  "san diego",
+  "oakland",
+  "seattle",
+  "bellevue",
+  "portland",
+  "oregon",
+  "nevada",
+  "las vegas",
+  "hawaii",
+  "honolulu",
+  "alaska",
+  "anchorage",
+  "new york",
+  "nyc",
+  "brooklyn",
+  "manhattan",
+  "massachusetts",
+  "boston",
+  "cambridge",
+  "somerville",
+  "pennsylvania",
+  "philadelphia",
+  "pittsburgh",
+  "new jersey",
+  "connecticut",
+  "rhode island",
+  "providence",
+  "vermont",
+  "burlington",
+  "new hampshire",
+  "maine",
+  "texas",
+  "austin",
+  "dallas",
+  "houston",
+  "florida",
+  "miami",
+  "tampa",
+  "orlando",
+  "georgia",
+  "atlanta",
+  "north carolina",
+  "raleigh",
+  "durham",
+  "charlotte",
+  "virginia",
+  "arlington",
+  "tysons",
+  "reston",
+  "tennessee",
+  "nashville",
+  "maryland",
+  "baltimore",
+  "district of columbia",
+  "washington, dc",
+  "washington, d.c.",
+  "colorado",
+  "denver",
+  "boulder",
+  "utah",
+  "salt lake",
+  "arizona",
+  "phoenix",
+  "scottsdale",
+  "tempe",
+  "idaho",
+  "boise",
+  "montana",
+  "bozeman",
+  "wyoming",
+  "new mexico",
+  "albuquerque",
+  // Explicit non-US locales (careful not to substring-match 'milwaukee' with 'uk' or 'indiana' with 'india')
+  "london",
+  "united kingdom",
+  "- uk",
+  ", uk",
+  " uk ",
+  "(uk)",
+  "amsterdam",
+  "netherlands",
+  "berlin",
+  "munich",
+  "germany",
+  "paris",
+  "france",
+  "dublin",
+  "ireland",
+  "zurich",
+  "switzerland",
+  "stockholm",
+  "sweden",
+  "warsaw",
+  "poland",
+  "madrid",
+  "barcelona",
+  "spain",
+  "milan",
+  "rome",
+  "italy",
+  "lisbon",
+  "portugal",
+  "sao paulo",
+  "brazil",
+  "buenos aires",
+  "argentina",
+  "mexico city",
+  "mexico",
+  "toronto",
+  "vancouver",
+  "montreal",
+  "canada",
+  "tokyo",
+  "japan",
+  "singapore",
+  "sydney",
+  "melbourne",
+  "australia",
+  "bengaluru",
+  "bangalore",
+  "mumbai",
+  ", india",
+  " india ",
+  "- india",
+  "tel aviv",
+  "israel",
+  "shanghai",
+  "beijing",
+  "china",
+  "seoul",
+  "korea",
+  "vietnam",
+  "hanoi",
+  "ho chi minh",
+  "emea",
+  "europe",
+  "apac",
+  "latam",
+] as const;
+
+const NON_MIDWEST_STATE_CODES = [
+  "ca", "wa", "or", "nv", "hi", "ak",
+  "ny", "ma", "pa", "nj", "ct", "ri", "vt", "nh", "me",
+  "tx", "fl", "ga", "nc", "va", "tn", "md", "dc", "sc", "al", "la", "ok", "ky", "ms", "ar", "de", "wv",
+  "co", "ut", "az", "id", "mt", "wy", "nm",
+] as const;
+
+const JOB_EXPLICIT_NON_MIDWEST_SQL_CONDITION = `(${[
+  ...JOB_NON_MIDWEST_REGION_TOKENS.map((t) => `j.location LIKE '%${t}%'`),
+  ...NON_MIDWEST_STATE_CODES.flatMap((c) => [
+    `j.location LIKE '%, ${c} %'`,
+    `j.location LIKE '%, ${c},%'`,
+    `j.location LIKE '%, ${c}'`,
+  ]),
+  "j.location LIKE '% uk'",
+].join(" OR ")})`;
+
 export const MIDWEST_SQL_CONDITION = `(
-  (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%midwest%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%illinois%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%indiana%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%wisconsin%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%minnesota%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%ohio%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%michigan%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%missouri%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%iowa%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%kansas%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%nebraska%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%north dakota%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%south dakota%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%chicago%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%indianapolis%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%minneapolis%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%madison%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%cincinnati%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%columbus%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%cleveland%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%detroit%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%ann arbor%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%milwaukee%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%st. louis%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%des moines%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%omaha%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%fargo%'
-  OR (COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ' || COALESCE(j.remote_scope, '') || ' ') LIKE '%sioux falls%'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, il %'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, in %'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, wi %'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, mn %'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, oh %'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, mi %'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, mo %'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, ia %'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, ks %'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, ne %'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, nd %'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, sd %'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, il,%'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, in,%'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, wi,%'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, mn,%'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, oh,%'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, mi,%'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, mo,%'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, ia,%'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, ks,%'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, ne,%'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, nd,%'
-  OR (' ' || COALESCE(j.location, '') || ' ' || COALESCE(c.location_hint, '') || ' ') LIKE '%, sd,%'
+  ${JOB_MIDWEST_SQL_CONDITION}
+  OR (
+    ${COMPANY_MIDWEST_HINT_SQL_CONDITION}
+    AND NOT ${JOB_EXPLICIT_NON_MIDWEST_SQL_CONDITION}
+  )
 )`;
 
 export const WEST_SQL_CONDITION = `(
@@ -1303,17 +1485,17 @@ export class JobRepository {
       bindings.push(employmentType);
     }
     if (region === "midwest") {
-      query += ` AND ${MIDWEST_SQL_CONDITION}`;
+      query += ` /* region_filter:midwest */ AND ${MIDWEST_SQL_CONDITION}`;
     } else if (region === "west") {
-      query += ` AND NOT ${MIDWEST_SQL_CONDITION} AND ${WEST_SQL_CONDITION}`;
+      query += ` /* region_filter:west */ AND NOT ${MIDWEST_SQL_CONDITION} AND ${WEST_SQL_CONDITION}`;
     } else if (region === "northeast") {
-      query += ` AND NOT ${MIDWEST_SQL_CONDITION} AND ${NORTHEAST_SQL_CONDITION}`;
+      query += ` /* region_filter:northeast */ AND NOT ${MIDWEST_SQL_CONDITION} AND ${NORTHEAST_SQL_CONDITION}`;
     } else if (region === "south") {
-      query += ` AND NOT ${MIDWEST_SQL_CONDITION} AND ${SOUTH_SQL_CONDITION}`;
+      query += ` /* region_filter:south */ AND NOT ${MIDWEST_SQL_CONDITION} AND ${SOUTH_SQL_CONDITION}`;
     } else if (region === "mountain") {
-      query += ` AND NOT ${MIDWEST_SQL_CONDITION} AND ${MOUNTAIN_SQL_CONDITION}`;
+      query += ` /* region_filter:mountain */ AND NOT ${MIDWEST_SQL_CONDITION} AND ${MOUNTAIN_SQL_CONDITION}`;
     } else if (region === "remote") {
-      query += ` AND ${US_ELIGIBLE_REMOTE_SQL}`;
+      query += ` /* region_filter:remote */ AND ${US_ELIGIBLE_REMOTE_SQL}`;
     }
     if (remoteScope) {
       query += ` /* remote_scope_filter:${remoteScope} */ AND ${buildRemoteScopeSqlCondition(remoteScope)}`;
@@ -1388,17 +1570,17 @@ export class JobRepository {
       bindings.push(employmentType);
     }
     if (region === "midwest") {
-      whereClause += ` AND ${MIDWEST_SQL_CONDITION}`;
+      whereClause += ` /* region_filter:midwest */ AND ${MIDWEST_SQL_CONDITION}`;
     } else if (region === "west") {
-      whereClause += ` AND NOT ${MIDWEST_SQL_CONDITION} AND ${WEST_SQL_CONDITION}`;
+      whereClause += ` /* region_filter:west */ AND NOT ${MIDWEST_SQL_CONDITION} AND ${WEST_SQL_CONDITION}`;
     } else if (region === "northeast") {
-      whereClause += ` AND NOT ${MIDWEST_SQL_CONDITION} AND ${NORTHEAST_SQL_CONDITION}`;
+      whereClause += ` /* region_filter:northeast */ AND NOT ${MIDWEST_SQL_CONDITION} AND ${NORTHEAST_SQL_CONDITION}`;
     } else if (region === "south") {
-      whereClause += ` AND NOT ${MIDWEST_SQL_CONDITION} AND ${SOUTH_SQL_CONDITION}`;
+      whereClause += ` /* region_filter:south */ AND NOT ${MIDWEST_SQL_CONDITION} AND ${SOUTH_SQL_CONDITION}`;
     } else if (region === "mountain") {
-      whereClause += ` AND NOT ${MIDWEST_SQL_CONDITION} AND ${MOUNTAIN_SQL_CONDITION}`;
+      whereClause += ` /* region_filter:mountain */ AND NOT ${MIDWEST_SQL_CONDITION} AND ${MOUNTAIN_SQL_CONDITION}`;
     } else if (region === "remote") {
-      whereClause += ` AND ${US_ELIGIBLE_REMOTE_SQL}`;
+      whereClause += ` /* region_filter:remote */ AND ${US_ELIGIBLE_REMOTE_SQL}`;
     }
     if (remoteScope) {
       whereClause += ` /* remote_scope_filter:${remoteScope} */ AND ${buildRemoteScopeSqlCondition(remoteScope)}`;
@@ -1460,21 +1642,33 @@ export class JobRepository {
     worldwideCount: number;
     total: number;
   }> {
+    // Evaluate MIDWEST_SQL_CONDITION once in a subquery so the D1 SQL stays compact and avoids 5x re-evaluation.
     const res = await this.db
       .prepare(`
-        SELECT 
+        SELECT
           COUNT(*) as total,
-          SUM(CASE WHEN seniority_level IN ('senior', 'founding', 'lead') THEN 1 ELSE 0 END) as senior_count,
-          SUM(CASE WHEN ${MIDWEST_SQL_CONDITION} THEN 1 ELSE 0 END) as midwest_count,
-          SUM(CASE WHEN NOT ${MIDWEST_SQL_CONDITION} AND ${WEST_SQL_CONDITION} THEN 1 ELSE 0 END) as west_count,
-          SUM(CASE WHEN NOT ${MIDWEST_SQL_CONDITION} AND ${NORTHEAST_SQL_CONDITION} THEN 1 ELSE 0 END) as northeast_count,
-          SUM(CASE WHEN NOT ${MIDWEST_SQL_CONDITION} AND ${SOUTH_SQL_CONDITION} THEN 1 ELSE 0 END) as south_count,
-          SUM(CASE WHEN NOT ${MIDWEST_SQL_CONDITION} AND ${MOUNTAIN_SQL_CONDITION} THEN 1 ELSE 0 END) as mountain_count,
-          SUM(CASE WHEN j.is_remote = 1 THEN 1 ELSE 0 END) as remote_count,
-          SUM(CASE WHEN j.is_remote = 1 AND LOWER(COALESCE(j.remote_scope, 'worldwide')) IN ('', 'worldwide', 'anywhere', 'global') THEN 1 ELSE 0 END) as worldwide_count
-        FROM jobs j
-        LEFT JOIN companies c ON j.company_id = c.id
-        WHERE ${ignoredSourceSql("c")} AND ${OPEN_JOB_SQL}
+          SUM(is_senior) as senior_count,
+          SUM(is_mw) as midwest_count,
+          SUM(CASE WHEN is_mw = 0 AND is_west = 1 THEN 1 ELSE 0 END) as west_count,
+          SUM(CASE WHEN is_mw = 0 AND is_ne = 1 THEN 1 ELSE 0 END) as northeast_count,
+          SUM(CASE WHEN is_mw = 0 AND is_south = 1 THEN 1 ELSE 0 END) as south_count,
+          SUM(CASE WHEN is_mw = 0 AND is_mtn = 1 THEN 1 ELSE 0 END) as mountain_count,
+          SUM(is_rem) as remote_count,
+          SUM(is_ww) as worldwide_count
+        FROM (
+          SELECT
+            CASE WHEN j.seniority_level IN ('senior', 'founding', 'lead') THEN 1 ELSE 0 END as is_senior,
+            CASE WHEN ${MIDWEST_SQL_CONDITION} THEN 1 ELSE 0 END as is_mw,
+            CASE WHEN ${WEST_SQL_CONDITION} THEN 1 ELSE 0 END as is_west,
+            CASE WHEN ${NORTHEAST_SQL_CONDITION} THEN 1 ELSE 0 END as is_ne,
+            CASE WHEN ${SOUTH_SQL_CONDITION} THEN 1 ELSE 0 END as is_south,
+            CASE WHEN ${MOUNTAIN_SQL_CONDITION} THEN 1 ELSE 0 END as is_mtn,
+            CASE WHEN j.is_remote = 1 THEN 1 ELSE 0 END as is_rem,
+            CASE WHEN j.is_remote = 1 AND LOWER(COALESCE(j.remote_scope, 'worldwide')) IN ('', 'worldwide', 'anywhere', 'global') THEN 1 ELSE 0 END as is_ww
+          FROM jobs j
+          LEFT JOIN companies c ON j.company_id = c.id
+          WHERE ${ignoredSourceSql("c")} AND ${OPEN_JOB_SQL}
+        )
       `)
       .first<{
         total: number;
@@ -1562,19 +1756,19 @@ export class JobRepository {
     const isRemote = Number(row["is_remote"]) === 1;
 
     let detectedRegion = detectUsRegion(location, locHint, remoteScope, isRemote);
-    if (
+    const jobLocRegion = location.trim() ? detectFromText(location, location) : null;
+    const jobLocIsNonMidwest =
+      (jobLocRegion !== null && jobLocRegion !== "midwest") ||
+      (jobLocRegion === null && isExplicitNonUsLocation(location));
+    const sqlMidwestFlag =
       Number(row["is_midwest_match"] ?? 0) === 1 ||
       Number(row["is_midwest"] ?? 0) === 1 ||
       row["is_midwest"] === true ||
-      String(row["us_region"] ?? "").toLowerCase() === "midwest"
-    ) {
+      String(row["us_region"] ?? "").toLowerCase() === "midwest";
+    if (sqlMidwestFlag && !jobLocIsNonMidwest) {
       detectedRegion = "midwest";
     }
-    const isMidwestMatch =
-      Number(row["is_midwest_match"] ?? 0) === 1 ||
-      Number(row["is_midwest"] ?? 0) === 1 ||
-      row["is_midwest"] === true ||
-      detectedRegion === "midwest";
+    const isMidwestMatch = !jobLocIsNonMidwest && (sqlMidwestFlag || detectedRegion === "midwest");
     const remoteClass = classifyRemoteWork({
       title: String(row["title"] ?? ""),
       location,

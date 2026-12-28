@@ -478,16 +478,26 @@ class InMemoryPreparedStatement implements ID1PreparedStatement {
       };
 
       const wherePart = extractWhereClause(q);
-      if (wherePart.includes("LIKE '%california%'") || wherePart.includes("LIKE '%, ca %'")) {
-        rows = rows.filter((r) => detectUsRegion(String(r["location"] ?? ""), String(r["location_hint"] ?? ""), String(r["remote_scope"] ?? ""), Number(r["is_remote"] ?? 0) === 1) === "west");
-      } else if (wherePart.includes("LIKE '%new york%'") || wherePart.includes("LIKE '%, ny %'")) {
-        rows = rows.filter((r) => detectUsRegion(String(r["location"] ?? ""), String(r["location_hint"] ?? ""), String(r["remote_scope"] ?? ""), Number(r["is_remote"] ?? 0) === 1) === "northeast");
-      } else if (wherePart.includes("LIKE '%texas%'") || wherePart.includes("LIKE '%, tx %'")) {
-        rows = rows.filter((r) => detectUsRegion(String(r["location"] ?? ""), String(r["location_hint"] ?? ""), String(r["remote_scope"] ?? ""), Number(r["is_remote"] ?? 0) === 1) === "south");
-      } else if (wherePart.includes("LIKE '%colorado%'") || wherePart.includes("LIKE '%, co %'")) {
-        rows = rows.filter((r) => detectUsRegion(String(r["location"] ?? ""), String(r["location_hint"] ?? ""), String(r["remote_scope"] ?? ""), Number(r["is_remote"] ?? 0) === 1) === "mountain");
-      } else if (wherePart.includes("LIKE '%midwest%'") || wherePart.includes("remote_scope LIKE '%midwest%'") || wherePart.includes("LIKE '%illinois%'")) {
-        rows = rows.filter((r) => isMidwestRow(r));
+      const regionMatch = q.match(/\/\*\s*region_filter:([a-z_]+)\s*\*\//);
+      if (regionMatch && regionMatch[1]) {
+        const regFilter = regionMatch[1];
+        if (regFilter === "west" || regFilter === "northeast" || regFilter === "south" || regFilter === "mountain") {
+          rows = rows.filter((r) => detectUsRegion(String(r["location"] ?? ""), String(r["location_hint"] ?? ""), String(r["remote_scope"] ?? ""), Number(r["is_remote"] ?? 0) === 1) === regFilter);
+        } else if (regFilter === "midwest") {
+          rows = rows.filter((r) => isMidwestRow(r));
+        }
+      } else if (!q.includes("midwest_count")) {
+        if (wherePart.includes("LIKE '%california%'") || wherePart.includes("LIKE '%, ca %'")) {
+          rows = rows.filter((r) => detectUsRegion(String(r["location"] ?? ""), String(r["location_hint"] ?? ""), String(r["remote_scope"] ?? ""), Number(r["is_remote"] ?? 0) === 1) === "west");
+        } else if (wherePart.includes("LIKE '%new york%'") || wherePart.includes("LIKE '%, ny %'")) {
+          rows = rows.filter((r) => detectUsRegion(String(r["location"] ?? ""), String(r["location_hint"] ?? ""), String(r["remote_scope"] ?? ""), Number(r["is_remote"] ?? 0) === 1) === "northeast");
+        } else if (wherePart.includes("LIKE '%texas%'") || wherePart.includes("LIKE '%, tx %'")) {
+          rows = rows.filter((r) => detectUsRegion(String(r["location"] ?? ""), String(r["location_hint"] ?? ""), String(r["remote_scope"] ?? ""), Number(r["is_remote"] ?? 0) === 1) === "south");
+        } else if (wherePart.includes("LIKE '%colorado%'") || wherePart.includes("LIKE '%, co %'")) {
+          rows = rows.filter((r) => detectUsRegion(String(r["location"] ?? ""), String(r["location_hint"] ?? ""), String(r["remote_scope"] ?? ""), Number(r["is_remote"] ?? 0) === 1) === "mountain");
+        } else if (wherePart.includes("LIKE '%midwest%'") || wherePart.includes("remote_scope LIKE '%midwest%'") || wherePart.includes("LIKE '%illinois%'")) {
+          rows = rows.filter((r) => isMidwestRow(r));
+        }
       }
       const remoteScopeMatch = q.match(/\/\*\s*remote_scope_filter:([a-z_]+)\s*\*\//);
       if (remoteScopeMatch && remoteScopeMatch[1]) {
