@@ -1117,32 +1117,22 @@ export default {
         dashboardStats = loadedStats;
         if (topJobsRes && topJobsRes.items.length > 0) {
           const publicOrigin = resolvePublicOrigin(url);
+          // Emit plain ListItem entries (JobPosting belongs only on single-job detail pages).
           const itemListElement = topJobsRes.items
             .filter((j) => j.status === "open" && j.applyTarget && j.applyType === "url")
             .slice(0, 12)
             .map((j, idx) => ({
               "@type": "ListItem",
               position: idx + 1,
-              item: {
-                "@type": "JobPosting",
-                title: j.title,
-                description: (j.descriptionSummary || `${j.title} at ${j.companyName || "Direct Employer"}`).slice(0, 300),
-                datePosted: new Date(j.postedAt ?? j.firstSeenAt).toISOString().slice(0, 10),
-                employmentType: (j.employmentType || "FULL_TIME").toUpperCase().replace(/-/g, "_"),
-                hiringOrganization: {
-                  "@type": "Organization",
-                  name: j.companyName || j.companyId,
-                  ...(j.companyWebsite ? { sameAs: j.companyWebsite } : {}),
-                },
-                ...(j.isRemote ? { jobLocationType: "TELECOMMUTE" } : {}),
-                url: j.applyTarget || publicOrigin,
-              },
+              name: j.companyName ? `${j.title} at ${j.companyName}` : j.title,
+              url: j.applyTarget || publicOrigin,
             }));
           if (itemListElement.length > 0) {
             jobsJsonLd = {
               "@context": "https://schema.org",
               "@type": "ItemList",
               name: "Latest Verified Direct-Hire Tech Roles",
+              url: `${publicOrigin}/`,
               numberOfItems: itemListElement.length,
               itemListElement,
             };

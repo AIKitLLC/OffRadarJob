@@ -2162,51 +2162,25 @@ export function renderDashboardHtml(stats?: PublicDashboardStats | null, options
         script.textContent = '{}';
         return;
       }
+      // Emit plain ListItem entries (JobPosting belongs only on single-job detail pages).
       const itemList = jobs.slice(0, 10).map((j, idx) => {
-        const companyName = j.companyName || (j.companyId ? j.companyId.replace('comp_', '').replace(/_/g, '.') : 'OffRadar Employer');
-        const postedDate = j.firstSeenAt ? new Date(j.firstSeenAt).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
-        const posting = {
-          '@type': 'JobPosting',
-          title: j.title,
-          description: j.descriptionSummary || j.title,
-          datePosted: postedDate,
-          employmentType: (j.employmentType || 'FULL_TIME').toUpperCase().replace('-', '_'),
-          hiringOrganization: {
-            '@type': 'Organization',
-            name: companyName,
-          },
-          jobLocationType: j.isRemote ? 'TELECOMMUTE' : undefined,
-          jobLocation: {
-            '@type': 'Place',
-            address: {
-              '@type': 'PostalAddress',
-              addressLocality: j.location || (j.isRemote ? 'Remote US' : 'United States'),
-              addressCountry: 'US',
-            },
-          },
-          url: safeHref(j.applyType === 'email' ? ('mailto:' + j.applyTarget) : j.applyTarget),
-        };
-        if (typeof j.salaryMin === 'number' && j.salaryMin > 0) {
-          posting.baseSalary = {
-            '@type': 'MonetaryAmount',
-            currency: j.salaryCurrency || 'USD',
-            value: {
-              '@type': 'QuantitativeValue',
-              minValue: j.salaryMin,
-              maxValue: (typeof j.salaryMax === 'number' && j.salaryMax >= j.salaryMin) ? j.salaryMax : j.salaryMin,
-              unitText: 'YEAR',
-            },
-          };
-        }
-        return {
+        const companyName = j.companyName || (j.companyId ? j.companyId.replace('comp_', '').replace(/_/g, '.') : '');
+        const safeUrl = safeHref(j.applyType === 'email' ? ('mailto:' + j.applyTarget) : j.applyTarget);
+        const item = {
           '@type': 'ListItem',
           position: idx + 1,
-          item: posting,
+          name: companyName ? (j.title + ' at ' + companyName) : j.title,
         };
+        if (safeUrl && safeUrl !== '#') {
+          item.url = safeUrl;
+        }
+        return item;
       });
       script.textContent = JSON.stringify({
         '@context': 'https://schema.org',
         '@type': 'ItemList',
+        name: 'Latest Verified Direct-Hire Tech Roles',
+        numberOfItems: itemList.length,
         itemListElement: itemList,
       });
     }
