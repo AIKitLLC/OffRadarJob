@@ -1597,12 +1597,46 @@ export async function gatherFromSource(
       const url =
         source.endpoint ??
         `https://api.github.com/repos/${source.repo}/issues?state=open&per_page=${perPage}&sort=updated&direction=desc`;
-      const raw = await safeFetchText(url, {
-        fetchFn: ctx.fetchFn,
-        timeoutMs: ctx.timeoutMs,
-        maxBytes: ctx.maxBytes,
-        headers: githubHeaders,
-      });
+      const fetchIssues = (headers: Record<string, string>) =>
+        safeFetchText(url, {
+          fetchFn: ctx.fetchFn,
+          timeoutMs: ctx.timeoutMs,
+          maxBytes: ctx.maxBytes,
+          headers,
+        });
+      const isEmptyJsonArray = (payload: string): boolean => {
+        try {
+          const parsed: unknown = JSON.parse(payload);
+          return Array.isArray(parsed) && parsed.length === 0;
+        } catch {
+          return false;
+        }
+      };
+
+      const hasAuth = Boolean(githubHeaders["Authorization"]);
+      let raw: string;
+      let retriedUnauth = false;
+      try {
+        raw = await fetchIssues(githubHeaders);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (hasAuth && /HTTP (?:401|403|404)\b/.test(msg)) {
+          warnings.push(`auth_fallback:${msg}`);
+          retriedUnauth = true;
+          raw = await fetchIssues({});
+        } else {
+          throw err;
+        }
+      }
+
+      if (hasAuth && !retriedUnauth && isEmptyJsonArray(raw)) {
+        warnings.push("auth_empty_fallback");
+        raw = await fetchIssues({});
+      }
+      if (isEmptyJsonArray(raw)) {
+        warnings.push("empty_issues_payload");
+      }
+
       const res = parseGithubIssuesBoard(raw, source, now);
       jobs.push(...res.jobs);
       skipped += res.skipped;
