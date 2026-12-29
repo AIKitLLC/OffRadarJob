@@ -835,6 +835,18 @@ const MIDWEST_TERMS = [
 
 const MIDWEST_STATE_CODES = ["il", "in", "wi", "mn", "oh", "mi", "mo", "ia", "ks", "ne", "nd", "sd"] as const;
 
+/**
+ * Joins SQL OR clauses as a balanced binary tree so expression AST depth stays
+ * O(log2 N) (<= ~12) instead of O(N), staying well under Cloudflare D1's
+ * SQLITE_MAX_EXPR_DEPTH = 100 compile-time limit.
+ */
+export function joinBalancedSqlOr(clauses: readonly string[]): string {
+  if (clauses.length === 0) return "0";
+  if (clauses.length === 1) return clauses[0]!;
+  const mid = Math.floor(clauses.length / 2);
+  return `(${joinBalancedSqlOr(clauses.slice(0, mid))} OR ${joinBalancedSqlOr(clauses.slice(mid))})`;
+}
+
 function buildMidwestMatchSql(textExpr: string, codeExpr: string): string {
   const termChecks = MIDWEST_TERMS.map((t) => `${textExpr} LIKE '%${t}%'`);
   const codeChecks = MIDWEST_STATE_CODES.flatMap((c) => [
@@ -842,7 +854,7 @@ function buildMidwestMatchSql(textExpr: string, codeExpr: string): string {
     `${codeExpr} LIKE '%, ${c},%'`,
     `${codeExpr} LIKE '%, ${c}'`,
   ]);
-  return `(${[...termChecks, ...codeChecks].join(" OR ")})`;
+  return joinBalancedSqlOr([...termChecks, ...codeChecks]);
 }
 
 const JOB_MIDWEST_SQL_CONDITION = buildMidwestMatchSql(
@@ -1009,7 +1021,7 @@ const NON_MIDWEST_STATE_CODES = [
   "co", "ut", "az", "id", "mt", "wy", "nm",
 ] as const;
 
-const JOB_EXPLICIT_NON_MIDWEST_SQL_CONDITION = `(${[
+const JOB_EXPLICIT_NON_MIDWEST_SQL_CONDITION = joinBalancedSqlOr([
   ...JOB_NON_MIDWEST_REGION_TOKENS.map((t) => `j.location LIKE '%${t}%'`),
   ...NON_MIDWEST_STATE_CODES.flatMap((c) => [
     `j.location LIKE '%, ${c} %'`,
@@ -1017,7 +1029,7 @@ const JOB_EXPLICIT_NON_MIDWEST_SQL_CONDITION = `(${[
     `j.location LIKE '%, ${c}'`,
   ]),
   "j.location LIKE '% uk'",
-].join(" OR ")})`;
+]);
 
 export const MIDWEST_SQL_CONDITION = `(
   ${JOB_MIDWEST_SQL_CONDITION}
