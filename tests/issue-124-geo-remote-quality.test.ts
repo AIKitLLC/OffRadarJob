@@ -7,6 +7,7 @@ import {
   MIDWEST_SQL_CONDITION,
   detectUsRegion,
   isExplicitNonUsLocation,
+  joinBalancedSqlOr,
 } from "../src/db/repositories.js";
 import {
   buildRemoteScopeSqlCondition,
@@ -216,5 +217,55 @@ describe("Issue #124: Geo, Midwest poisoning, and US-only remote classification 
     expect(worldwideSql).toContain("us-based");
     expect(usOnlySql).toContain("remote within united states");
     expect(usOnlySql).toContain("anywhere, united states");
+  });
+
+  it("keeps MIDWEST_SQL_CONDITION AST expression depth well under Cloudflare D1's SQLITE_MAX_EXPR_DEPTH (100)", () => {
+    const computeMaxSqlExprDepth = (sql: string): number => {
+      // Track parenthesized nesting + linear OR/AND chains inside each group
+      const stack: number[] = [0];
+      let maxDepth = 0;
+      let i = 0;
+      let inStr = false;
+      while (i < sql.length) {
+        const ch = sql[i]!;
+        if (ch === "'") {
+          inStr = !inStr;
+          i++;
+          continue;
+        }
+        if (inStr) {
+          i++;
+          continue;
+        }
+        if (ch === "(") {
+          stack.push(0);
+          maxDepth = Math.max(maxDepth, stack.length);
+          i++;
+          continue;
+        }
+        if (ch === ")") {
+          stack.pop();
+          i++;
+          continue;
+        }
+        const rest = sql.slice(i);
+        const opMatch = rest.match(/^(?:\bOR\b|\bAND\b)/i);
+        if (opMatch) {
+          stack[stack.length - 1] = (stack[stack.length - 1] ?? 0) + 1;
+          const totalDepth = stack.reduce((acc, n) => acc + n + 1, 0);
+          maxDepth = Math.max(maxDepth, totalDepth);
+          i += opMatch[0].length;
+          continue;
+        }
+        i++;
+      }
+      return maxDepth;
+    };
+
+    const depth = computeMaxSqlExprDepth(MIDWEST_SQL_CONDITION);
+    expect(depth).toBeGreaterThan(5);
+    expect(depth).toBeLessThan(35);
+
+    expect(joinBalancedSqlOr(["a = 1", "b = 2", "c = 3", "d = 4"])).toBe("((a = 1 OR b = 2) OR (c = 3 OR d = 4))");
   });
 });
