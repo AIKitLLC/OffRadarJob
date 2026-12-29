@@ -55,12 +55,12 @@ function makeJob(overrides: Partial<Job> & { id: string }): Job {
 }
 
 describe("Canonical brand icons & project logos data registry", () => {
-  it("covers all 12 source IDs in data/registry/sources.json and stays in sync with project-icons.json", () => {
+  it("covers all 16 source IDs in data/registry/sources.json and stays in sync with project-icons.json", () => {
     const sourcesRaw = JSON.parse(
       readFileSync(join(process.cwd(), "data", "registry", "sources.json"), "utf8")
     );
     const parsedSources = SourceRegistryFileSchema.parse(sourcesRaw);
-    expect(parsedSources.sources).toHaveLength(12);
+    expect(parsedSources.sources).toHaveLength(16);
 
     const catalog = buildBrandIconsCatalogPayload();
     expect(catalog.counts.projects).toBeGreaterThanOrEqual(20);

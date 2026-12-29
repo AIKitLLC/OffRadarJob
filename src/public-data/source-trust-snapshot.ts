@@ -6,15 +6,15 @@ import type { SourceTrustSnapshot } from "./source-trust.js";
 export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
   "schemaVersion": 1,
   "format": "offradar-source-trust/v1",
-  "generatedAt": "2026-12-24T23:57:33.214Z",
+  "generatedAt": "2026-12-29T13:34:59.967Z",
   "policy": {
     "zeroAuthTier1Only": true,
     "noFabricatedPass": true,
     "wasmNetworkFree": true
   },
   "summary": {
-    "totalSources": 12,
-    "VERIFIED": 12,
+    "totalSources": 16,
+    "VERIFIED": 16,
     "ARCHIVED": 0,
     "UNREACHABLE": 0,
     "RATE_LIMITED": 0,
@@ -39,7 +39,7 @@ export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
       "scorecardScore": null,
       "scorecardStatus": "UNATTESTED",
       "scorecardDate": null,
-      "checkedAt": "2026-12-24T23:57:33.214Z"
+      "checkedAt": "2026-12-29T13:34:59.967Z"
     },
     {
       "sourceId": "awesome-remote-job",
@@ -57,7 +57,7 @@ export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
       "scorecardScore": 3.2,
       "scorecardStatus": "VERIFIED",
       "scorecardDate": "2026-11-30",
-      "checkedAt": "2026-12-24T23:57:33.214Z"
+      "checkedAt": "2026-12-29T13:34:59.967Z"
     },
     {
       "sourceId": "backend-br-vagas",
@@ -75,7 +75,7 @@ export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
       "scorecardScore": 7.5,
       "scorecardStatus": "VERIFIED",
       "scorecardDate": "2026-11-30",
-      "checkedAt": "2026-12-24T23:57:33.214Z"
+      "checkedAt": "2026-12-29T13:34:59.967Z"
     },
     {
       "sourceId": "devops-brasil-vagas",
@@ -93,7 +93,7 @@ export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
       "scorecardScore": null,
       "scorecardStatus": "UNATTESTED",
       "scorecardDate": null,
-      "checkedAt": "2026-12-24T23:57:33.214Z"
+      "checkedAt": "2026-12-29T13:34:59.967Z"
     },
     {
       "sourceId": "dotnetdevbr-vagas",
@@ -111,7 +111,7 @@ export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
       "scorecardScore": null,
       "scorecardStatus": "UNATTESTED",
       "scorecardDate": null,
-      "checkedAt": "2026-12-24T23:57:33.214Z"
+      "checkedAt": "2026-12-29T13:34:59.967Z"
     },
     {
       "sourceId": "dreamworkhq-open-internships-2027",
@@ -123,13 +123,13 @@ export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
       "httpStatus": 200,
       "sourceRepoReachable": true,
       "archived": false,
-      "pushedAt": "2026-12-24T23:34:14Z",
+      "pushedAt": "2026-12-29T02:32:38Z",
       "pinnedSha": "ab424f5fc91c7e9ce695a1ae5ec8f64b5951a6d4",
       "defaultBranch": "main",
       "scorecardScore": null,
       "scorecardStatus": "UNATTESTED",
       "scorecardDate": null,
-      "checkedAt": "2026-12-24T23:57:33.214Z"
+      "checkedAt": "2026-12-29T13:34:59.967Z"
     },
     {
       "sourceId": "frontendbr-vagas",
@@ -147,7 +147,7 @@ export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
       "scorecardScore": 4.9,
       "scorecardStatus": "VERIFIED",
       "scorecardDate": "2026-11-30",
-      "checkedAt": "2026-12-24T23:57:33.214Z"
+      "checkedAt": "2026-12-29T13:34:59.967Z"
     },
     {
       "sourceId": "hiring-without-whiteboards",
@@ -159,13 +159,31 @@ export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
       "httpStatus": 200,
       "sourceRepoReachable": true,
       "archived": false,
-      "pushedAt": "2026-12-22T02:31:51Z",
+      "pushedAt": "2026-12-26T22:10:18Z",
       "pinnedSha": "cb5d12350508114f6660914fef485fccd71fad0e",
       "defaultBranch": "main",
       "scorecardScore": null,
       "scorecardStatus": "UNATTESTED",
       "scorecardDate": null,
-      "checkedAt": "2026-12-24T23:57:33.214Z"
+      "checkedAt": "2026-12-29T13:34:59.967Z"
+    },
+    {
+      "sourceId": "jobbie-summer-2027-internships",
+      "name": "Summer 2027 US Tech Internships (Direct ATS)",
+      "repo": "jobbie-bot/Summer-2027-Tech-Internships",
+      "license": "MIT",
+      "licenseVerifiedAt": "2026-12-29",
+      "status": "VERIFIED",
+      "httpStatus": 200,
+      "sourceRepoReachable": true,
+      "archived": false,
+      "pushedAt": "2026-12-29T07:29:15Z",
+      "pinnedSha": "0ee2bd44fbc0669debf45f64c877a23bd67c846c",
+      "defaultBranch": "main",
+      "scorecardScore": null,
+      "scorecardStatus": "UNATTESTED",
+      "scorecardDate": null,
+      "checkedAt": "2026-12-29T13:34:59.967Z"
     },
     {
       "sourceId": "offradarjob-live-api",
@@ -177,13 +195,13 @@ export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
       "httpStatus": 200,
       "sourceRepoReachable": true,
       "archived": false,
-      "pushedAt": "2026-12-24T20:10:19Z",
+      "pushedAt": "2026-12-29T13:14:28Z",
       "pinnedSha": null,
       "defaultBranch": "main",
       "scorecardScore": null,
       "scorecardStatus": "UNATTESTED",
       "scorecardDate": null,
-      "checkedAt": "2026-12-24T23:57:33.214Z"
+      "checkedAt": "2026-12-29T13:34:59.967Z"
     },
     {
       "sourceId": "remote-jobs-germany",
@@ -201,7 +219,43 @@ export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
       "scorecardScore": null,
       "scorecardStatus": "UNATTESTED",
       "scorecardDate": null,
-      "checkedAt": "2026-12-24T23:57:33.214Z"
+      "checkedAt": "2026-12-29T13:34:59.967Z"
+    },
+    {
+      "sourceId": "remotejobsbr-design-ux-vagas",
+      "name": "remotejobsbr/design-ux-vagas (GitHub Issues)",
+      "repo": "remotejobsbr/design-ux-vagas",
+      "license": "MIT",
+      "licenseVerifiedAt": "2026-12-29",
+      "status": "VERIFIED",
+      "httpStatus": 200,
+      "sourceRepoReachable": true,
+      "archived": false,
+      "pushedAt": "2026-10-21T13:11:12Z",
+      "pinnedSha": "2ddaac21c6e060c7fb2eeac27637901e55c8057a",
+      "defaultBranch": "master",
+      "scorecardScore": null,
+      "scorecardStatus": "UNATTESTED",
+      "scorecardDate": null,
+      "checkedAt": "2026-12-29T13:34:59.967Z"
+    },
+    {
+      "sourceId": "resumax-new-grad-tech-jobs",
+      "name": "New Grad & Full-Time Tech Jobs (Direct ATS)",
+      "repo": "resumax/new-grad-tech-jobs",
+      "license": "MIT",
+      "licenseVerifiedAt": "2026-12-29",
+      "status": "VERIFIED",
+      "httpStatus": 200,
+      "sourceRepoReachable": true,
+      "archived": false,
+      "pushedAt": "2026-12-29T00:18:40Z",
+      "pinnedSha": "1402b2c6ca76a54a43939590f21112e199bc4e1b",
+      "defaultBranch": "main",
+      "scorecardScore": null,
+      "scorecardStatus": "UNATTESTED",
+      "scorecardDate": null,
+      "checkedAt": "2026-12-29T13:34:59.967Z"
     },
     {
       "sourceId": "ricsign-new-grad-2027",
@@ -219,7 +273,25 @@ export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
       "scorecardScore": null,
       "scorecardStatus": "UNATTESTED",
       "scorecardDate": null,
-      "checkedAt": "2026-12-24T23:57:33.214Z"
+      "checkedAt": "2026-12-29T13:34:59.967Z"
+    },
+    {
+      "sourceId": "vagas-junior-estagio-companies",
+      "name": "Junior & Entry-Level Friendly Tech Companies",
+      "repo": "alinebastos/vagas-junior-estagio",
+      "license": "MIT",
+      "licenseVerifiedAt": "2026-12-29",
+      "status": "VERIFIED",
+      "httpStatus": 200,
+      "sourceRepoReachable": true,
+      "archived": false,
+      "pushedAt": "2024-07-23T14:22:17Z",
+      "pinnedSha": "4acf82ec8c641cfb4a3af5ace87173fd071b2564",
+      "defaultBranch": "master",
+      "scorecardScore": null,
+      "scorecardStatus": "UNATTESTED",
+      "scorecardDate": null,
+      "checkedAt": "2026-12-29T13:34:59.967Z"
     },
     {
       "sourceId": "zshah101-internships-2027",
@@ -231,13 +303,13 @@ export const SOURCE_TRUST_SNAPSHOT: SourceTrustSnapshot = {
       "httpStatus": 200,
       "sourceRepoReachable": true,
       "archived": false,
-      "pushedAt": "2026-12-24T21:46:10Z",
+      "pushedAt": "2026-12-29T12:42:13Z",
       "pinnedSha": "89f601c03ddcc2e4d38f2698c8aadce39e06fd17",
       "defaultBranch": "main",
       "scorecardScore": null,
       "scorecardStatus": "UNATTESTED",
       "scorecardDate": null,
-      "checkedAt": "2026-12-24T23:57:33.214Z"
+      "checkedAt": "2026-12-29T13:34:59.967Z"
     }
   ]
 };

@@ -714,7 +714,7 @@ export function parseMarkdownTableOrList(
         continue;
       }
       const applyLinks = parseMarkdownLinksFromText(linkCell);
-      const applyUrl = applyLinks[0]?.url ?? linkCell.match(/https?:\/\/[^\s)>]+/)?.[0] ?? null;
+      const applyUrl = applyLinks[0]?.url ?? linkCell.match(/https?:\/\/[^\s)>"'<|]+/)?.[0] ?? null;
       if (!companyName || !title || !applyUrl) {
         skipped++;
         continue;
@@ -741,7 +741,7 @@ export function parseMarkdownTableOrList(
       const links = parseMarkdownLinksFromText(nameCell);
       const rawLinkCell = linkIdx >= 0 ? (cells[linkIdx] ?? "") : "";
       const linkCell = parseMarkdownLinksFromText(rawLinkCell)[0];
-      const bareUrl = rawLinkCell.match(/https?:\/\/[^\s)>|]+/)?.[0];
+      const bareUrl = rawLinkCell.match(/https?:\/\/[^\s)>|"'<]+/)?.[0];
       const name = (links[0]?.label ?? nameCell).replace(/[*_`]/g, "").trim();
       const rawUrl = linkCell?.url ?? bareUrl ?? links[0]?.url ?? null;
       if (!name || !rawUrl) {
