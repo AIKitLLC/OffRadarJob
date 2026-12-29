@@ -133,7 +133,7 @@ describe("Source trust collector & zero-fabrication rules (#128)", () => {
     expect(unk.scorecardStatus).toBe("UNKNOWN");
   });
 
-  it("keeps data/trust/source-trust-v1.json in exact sync with TS snapshot and all 12 sources", () => {
+  it("keeps data/trust/source-trust-v1.json in exact sync with TS snapshot and all 16 sources", () => {
     const rawTrust = JSON.parse(
       readFileSync(join(process.cwd(), "data", "trust", "source-trust-v1.json"), "utf8")
     );
@@ -243,7 +243,7 @@ describe("Badge & source-trust HTTP endpoints + CI lens summary (#122, #123, #12
     );
     expect(trustRes.status).toBe(200);
     const trustJson = SourceTrustSnapshotSchema.parse(await trustRes.json());
-    expect(trustJson.summary.totalSources).toBe(12);
+    expect(trustJson.summary.totalSources).toBe(16);
 
     const manifestRes = await worker.fetch(
       new Request("https://jobs.ai-kit.net/api/public-data/manifest"),

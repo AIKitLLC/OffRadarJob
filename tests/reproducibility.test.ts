@@ -122,7 +122,7 @@ describe("reproducibility & L5 supply-chain signals (#125)", () => {
     const registry = SourceRegistryFileSchema.parse(
       JSON.parse(readFileSync(join(rootDir, "data", "registry", "sources.json"), "utf8"))
     );
-    expect(registry.sources.length).toBe(12);
+    expect(registry.sources.length).toBe(16);
     expect(verifySpdxAllowlist(registry.sources).status).toBe("PASS");
   });
 
@@ -320,7 +320,7 @@ describe("reproducibility & L5 supply-chain signals (#125)", () => {
     expect(wasmComp?.hashes?.[0]?.content).toBe(
       "a01eefe641cce7e245e71ec18a18c5d5ae67666dc2a1ede209a2de088b95dee3"
     );
-    // 2 deps + 1 wasm + 4 data artifacts + 12 sources = 19
-    expect(sbom1.components.length).toBe(19);
+    // 2 deps + 1 wasm + 4 data artifacts + 16 sources = 23
+    expect(sbom1.components.length).toBe(23);
   });
 });
