@@ -28,6 +28,7 @@
     "trust:collect": "tsx scripts/collect-source-trust.ts",
     "trust:repro": "tsx scripts/verify-reproducibility.ts",
     "trust:replay-verify": "tsx scripts/replay-verify-ci.ts",
+    "labs:run": "tsx labs/run-labs.ts",
     "ci:summary": "tsx scripts/write-ci-summary.ts",
     "cf-db:init": "wrangler d1 execute DB --local --file=migrations/0001_initial_schema.sql"
   },
