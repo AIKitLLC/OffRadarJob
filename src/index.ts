@@ -53,12 +53,23 @@ registerRulSqliteWasm(rulSqliteWasmModule);
 import { runDatabaseHousekeeping } from "./services/db-housekeeping.js";
 import { RemoteFeedsHarvester } from "./harvesters/remote-feeds-harvester.js";
 import {
+  AtsHarvester,
+  type AtsJobPosting,
+  type AtsProvider,
+} from "./harvesters/ats-harvester.js";
+import {
+  harvestAndPersistFreeFeeds,
+  isKnownAtsHost,
+  type EmployerHarvestTarget,
+  type FreeFeedsPersistResult,
+} from "./harvesters/free-feeds-harvester.js";
+import {
   EMPLOYMENT_TYPE_KEYS,
   REMOTE_SCOPE_FILTER_KEYS,
   isValidEmploymentType,
   isValidRemoteScopeFilter,
 } from "./utils/remote-classifier.js";
-import { normalizeDomain } from "./utils/source-policy.js";
+import { isIgnoredSourceDomain, normalizeDomain } from "./utils/source-policy.js";
 import {
   buildDiscoveryLinkHeader,
   buildOpenApiSpec,
@@ -94,6 +105,7 @@ import {
   ExtractMessageSchema,
 } from "./types/queues.js";
 import {
+  Company,
   CrawlTaskStatus,
   User,
   CvVersion,
@@ -161,6 +173,480 @@ const TRACKING_QUERY_PARAMS = new Set([
   "mc_cid",
   "mc_eid",
 ]);
+
+const MAX_SCHEDULED_EMPLOYER_JSONLD_TARGETS = 3;
+const DEFAULT_SCHEDULED_EMPLOYER_JSONLD_TARGETS = 2;
+const MAX_SCHEDULED_TRACKED_ATS_TARGETS = 10;
+const DEFAULT_SCHEDULED_TRACKED_ATS_TARGETS = 4;
+
+export interface ExplicitAtsHarvestTarget {
+  companyDomain?: string | undefined;
+  companyName?: string | undefined;
+  careersUrl: string;
+}
+
+export interface TrackedAtsHarvestResult {
+  targetsChecked: number;
+  jobsFetched: number;
+  jobsImported: number;
+  byProvider: Partial<Record<AtsProvider, number>>;
+}
+
+export interface ScheduledFreeChannelsHarvestSummary {
+  remoteFeedsImported: number;
+  freeFeeds: FreeFeedsPersistResult | null;
+  trackedAts: TrackedAtsHarvestResult;
+  employerJsonLdTargetsCount: number;
+}
+
+function selectRotatingSlice<T>(
+  items: readonly T[],
+  maxItems: number,
+  rotationKey: number
+): T[] {
+  if (items.length === 0 || maxItems <= 0) return [];
+  const take = Math.min(items.length, maxItems);
+  const start = ((Math.trunc(rotationKey) % items.length) + items.length) % items.length;
+  const selected: T[] = [];
+  for (let i = 0; i < take; i += 1) {
+    const item = items[(start + i) % items.length];
+    if (item !== undefined) {
+      selected.push(item);
+    }
+  }
+  return selected;
+}
+
+function isEligibleFirstPartyHttpsUrl(rawUrl: string): URL | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:") return null;
+  if (parsed.username || parsed.password) return null;
+  const host = normalizeDomain(parsed.hostname);
+  if (!host) return null;
+  if (host.endsWith(".remote-source") || host.endsWith(".ats")) return null;
+  if (isBlockedApplyHost(host) || isIgnoredSourceDomain(host) || isKnownAtsHost(host)) {
+    return null;
+  }
+  return parsed;
+}
+
+/**
+ * Selects a strictly bounded rotating slice (<= 3, default 2) of tracked non-ATS HTTPS companies
+ * for Channel #6 zero-LLM `sitemap.xml` + Schema.org `JobPosting` JSON-LD harvesting.
+ */
+export async function selectRotatingEmployerSitemapTargets(
+  db: ID1Database,
+  opts?: {
+    maxEmployers?: number | undefined;
+    rotationKey?: number | undefined;
+    explicitEmployerUrls?: readonly string[] | undefined;
+  }
+): Promise<EmployerHarvestTarget[]> {
+  const maxEmployers = Math.min(
+    MAX_SCHEDULED_EMPLOYER_JSONLD_TARGETS,
+    Math.max(0, Math.trunc(opts?.maxEmployers ?? DEFAULT_SCHEDULED_EMPLOYER_JSONLD_TARGETS))
+  );
+  if (maxEmployers === 0) return [];
+
+  const atsHarvester = new AtsHarvester();
+  const candidates: EmployerHarvestTarget[] = [];
+  const seenDomains = new Set<string>();
+
+  for (const rawUrl of opts?.explicitEmployerUrls ?? []) {
+    if (atsHarvester.detectAtsProvider(rawUrl) !== null) continue;
+    const validUrl = isEligibleFirstPartyHttpsUrl(rawUrl);
+    if (!validUrl) continue;
+    const domain = normalizeDomain(validUrl.hostname);
+    if (!domain || seenDomains.has(domain)) continue;
+    seenDomains.add(domain);
+    const label = domain.split(".")[0] ?? domain;
+    candidates.push({
+      companyDomain: domain,
+      companyName: label.charAt(0).toUpperCase() + label.slice(1),
+      baseOrCareersUrl: validUrl.toString(),
+    });
+    if (candidates.length >= maxEmployers) {
+      return candidates;
+    }
+  }
+
+  const companyRepo = new CompanyRepository(db);
+  const careerPageRepo = new CareerPageRepository(db);
+  const tracked = await companyRepo.list(80, undefined, true);
+  const sortedCompanies = [...tracked].sort((a, b) => a.domain.localeCompare(b.domain));
+
+  for (const comp of sortedCompanies) {
+    const compDomain = normalizeDomain(comp.domain);
+    if (
+      !compDomain ||
+      seenDomains.has(compDomain) ||
+      compDomain.endsWith(".remote-source") ||
+      compDomain.endsWith(".ats") ||
+      comp.discoverySource.startsWith("remote_feed_") ||
+      comp.discoverySource.startsWith("free_feed_") ||
+      isBlockedApplyHost(compDomain) ||
+      isIgnoredSourceDomain(compDomain) ||
+      isKnownAtsHost(compDomain)
+    ) {
+      continue;
+    }
+
+    const pages = await careerPageRepo.findByCompanyId(comp.id);
+    const activePages = pages.filter((p) => p.status === "active");
+    if (activePages.some((p) => atsHarvester.detectAtsProvider(p.url) !== null)) {
+      continue;
+    }
+    if (atsHarvester.detectAtsProvider(comp.websiteUrl) !== null) {
+      continue;
+    }
+
+    let chosenUrl: string | null = null;
+    for (const page of activePages) {
+      const validPageUrl = isEligibleFirstPartyHttpsUrl(page.url);
+      if (validPageUrl) {
+        chosenUrl = validPageUrl.toString();
+        break;
+      }
+    }
+    if (!chosenUrl) {
+      const validSiteUrl = isEligibleFirstPartyHttpsUrl(comp.websiteUrl);
+      if (validSiteUrl) {
+        chosenUrl = validSiteUrl.toString();
+      }
+    }
+    if (!chosenUrl) continue;
+
+    seenDomains.add(compDomain);
+    candidates.push({
+      companyDomain: compDomain,
+      companyName: comp.name,
+      baseOrCareersUrl: chosenUrl,
+    });
+  }
+
+  const rotationKey = opts?.rotationKey ?? new Date().getUTCDate();
+  return selectRotatingSlice(candidates, maxEmployers, rotationKey);
+}
+
+/**
+ * Sweeps a bounded rotating slice of tracked or explicit career URLs across all 6 Direct ATS
+ * providers (`ashby`, `greenhouse`, `lever`, `smartrecruiters`, `recruitee`, `workable`)
+ * via `AtsHarvester.detectAtsProvider` + `harvestFromCareersUrl` and persists postings into D1.
+ */
+export async function harvestTrackedAtsCareerPages(
+  db: ID1Database,
+  opts?: {
+    maxTargets?: number | undefined;
+    rotationKey?: number | undefined;
+    explicitTargets?: readonly ExplicitAtsHarvestTarget[] | undefined;
+  }
+): Promise<TrackedAtsHarvestResult> {
+  const maxTargets = Math.min(
+    MAX_SCHEDULED_TRACKED_ATS_TARGETS,
+    Math.max(0, Math.trunc(opts?.maxTargets ?? DEFAULT_SCHEDULED_TRACKED_ATS_TARGETS))
+  );
+  if (maxTargets === 0) {
+    return { targetsChecked: 0, jobsFetched: 0, jobsImported: 0, byProvider: {} };
+  }
+
+  const atsHarvester = new AtsHarvester();
+  const companyRepo = new CompanyRepository(db);
+  const careerPageRepo = new CareerPageRepository(db);
+  const jobRepo = new JobRepository(db);
+  const logRepo = new LogRepository(db);
+
+  interface ResolvedAtsBoardTarget {
+    companyId?: string | undefined;
+    careerPageId?: string | undefined;
+    companyDomain: string;
+    companyName: string;
+    careersUrl: string;
+    provider: AtsProvider;
+    boardToken: string;
+  }
+
+  const allAtsCandidates: ResolvedAtsBoardTarget[] = [];
+  const seenBoardKeys = new Set<string>();
+
+  if (opts?.explicitTargets && opts.explicitTargets.length > 0) {
+    for (const item of opts.explicitTargets) {
+      const detected = atsHarvester.detectAtsProvider(item.careersUrl);
+      if (!detected) continue;
+      const boardKey = `${detected.provider}:${detected.boardToken.toLowerCase()}`;
+      if (seenBoardKeys.has(boardKey)) continue;
+      seenBoardKeys.add(boardKey);
+
+      const safeSlug = detected.boardToken
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, "-")
+        .slice(0, 60);
+      const domain =
+        normalizeDomain(item.companyDomain ?? "") ||
+        `${safeSlug || "board"}.${detected.provider}.ats`;
+      const name = item.companyName?.trim() || detected.boardToken;
+      allAtsCandidates.push({
+        companyDomain: domain,
+        companyName: name,
+        careersUrl: item.careersUrl,
+        provider: detected.provider,
+        boardToken: detected.boardToken,
+      });
+    }
+  } else {
+    const tracked = await companyRepo.list(100, undefined, true);
+    const sortedCompanies = [...tracked].sort((a, b) => a.domain.localeCompare(b.domain));
+
+    for (const comp of sortedCompanies) {
+      const pages = await careerPageRepo.findByCompanyId(comp.id);
+      const candidateUrls: Array<{ url: string; careerPageId?: string }> = [
+        ...pages
+          .filter((p) => p.status === "active")
+          .map((p) => ({ url: p.url, careerPageId: p.id })),
+        { url: comp.websiteUrl },
+      ];
+
+      for (const entry of candidateUrls) {
+        const detected = atsHarvester.detectAtsProvider(entry.url);
+        if (!detected) continue;
+        const boardKey = `${detected.provider}:${detected.boardToken.toLowerCase()}`;
+        if (seenBoardKeys.has(boardKey)) continue;
+        seenBoardKeys.add(boardKey);
+
+        allAtsCandidates.push({
+          companyId: comp.id,
+          ...(entry.careerPageId !== undefined ? { careerPageId: entry.careerPageId } : {}),
+          companyDomain: comp.domain,
+          companyName: comp.name,
+          careersUrl: entry.url,
+          provider: detected.provider,
+          boardToken: detected.boardToken,
+        });
+        break;
+      }
+    }
+  }
+
+  const rotationKey = opts?.rotationKey ?? new Date().getUTCDate();
+  const selectedTargets =
+    opts?.explicitTargets && opts.explicitTargets.length > 0
+      ? allAtsCandidates.slice(0, maxTargets)
+      : selectRotatingSlice(allAtsCandidates, maxTargets, rotationKey);
+
+  let jobsFetched = 0;
+  let jobsImported = 0;
+  const byProvider: Partial<Record<AtsProvider, number>> = {};
+  const startedAt = Date.now();
+
+  for (const target of selectedTargets) {
+    try {
+      const postings: AtsJobPosting[] = await atsHarvester.harvestFromCareersUrl(
+        target.companyDomain,
+        target.companyName,
+        target.careersUrl
+      );
+      jobsFetched += postings.length;
+      byProvider[target.provider] = (byProvider[target.provider] ?? 0) + postings.length;
+      if (postings.length === 0) continue;
+
+      const now = Date.now();
+      const safeDomainSlug = target.companyDomain.replace(/[^a-z0-9]/g, "_").slice(0, 60);
+
+      let companyId = target.companyId;
+      if (!companyId) {
+        const existingCompany = await companyRepo.findByDomain(target.companyDomain);
+        companyId = existingCompany?.id ?? `comp_ats_${target.provider}_${safeDomainSlug}`;
+        const companyRecord: Company = {
+          id: companyId,
+          domain: target.companyDomain,
+          name: existingCompany?.name ?? target.companyName,
+          websiteUrl: existingCompany?.websiteUrl ?? `https://${target.companyDomain}`,
+          techStack: Array.from(
+            new Set([
+              ...(existingCompany?.techStack ?? []),
+              ...postings.flatMap((p) => p.skills),
+            ])
+          ).slice(0, 12),
+          socialLinks: existingCompany?.socialLinks ?? {},
+          discoverySource: existingCompany?.discoverySource ?? `ats_${target.provider}`,
+          createdAt: existingCompany?.createdAt ?? now,
+          updatedAt: now,
+        };
+        await companyRepo.upsert(companyRecord);
+      }
+
+      let careerPageId = target.careerPageId;
+      if (!careerPageId) {
+        const existingPage = await careerPageRepo.findByUrl(target.careersUrl);
+        careerPageId = existingPage?.id ?? `page_ats_${target.provider}_${safeDomainSlug}`;
+        await careerPageRepo.upsert({
+          id: careerPageId,
+          companyId: existingPage?.companyId ?? companyId,
+          url: target.careersUrl,
+          pageType: "ats_embed",
+          status: "active",
+          lastCheckedAt: now,
+          createdAt: existingPage?.createdAt ?? now,
+        });
+      }
+
+      let companyJobsImported = 0;
+      for (const posting of postings) {
+        const rawKey = `${companyId}:${posting.title.toLowerCase()}:${posting.applyUrl.toLowerCase()}`;
+        const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawKey));
+        const contentHash = Array.from(new Uint8Array(hashBuf))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("");
+
+        const job: Job = {
+          id: `job_${companyId}_${contentHash.slice(0, 12)}`,
+          companyId,
+          careerPageId,
+          title: posting.title,
+          department: posting.department,
+          seniorityLevel: posting.seniorityLevel,
+          techCategory: posting.techCategory,
+          isTechRole: posting.techCategory !== "other_tech" || posting.skills.length > 0,
+          employmentType: posting.employmentType,
+          location: posting.location,
+          isRemote: posting.isRemote,
+          remoteScope: posting.remoteScope ?? (posting.isRemote ? "worldwide" : "onsite"),
+          skills: posting.skills,
+          descriptionSummary: posting.descriptionSummary,
+          applyType: "url",
+          applyTarget: posting.applyUrl,
+          status: "open",
+          contentHash,
+          firstSeenAt: now,
+          lastSeenAt: now,
+          ...(posting.postedAt !== undefined && posting.postedAt !== null
+            ? { postedAt: posting.postedAt }
+            : {}),
+        };
+
+        if (await jobRepo.upsert(job)) {
+          jobsImported += 1;
+          companyJobsImported += 1;
+        }
+      }
+
+      if (companyJobsImported > 0) {
+        await companyRepo.recalculateDepartmentWeights(companyId).catch(() => null);
+      }
+    } catch (err) {
+      console.error(
+        `[AtsAutoRouter] Failed harvesting ${target.provider} board (${target.careersUrl}):`,
+        err
+      );
+    }
+  }
+
+  if (selectedTargets.length > 0) {
+    await logRepo
+      .log({
+        id: `log_ats_autorouter_${Date.now()}`,
+        agentName: "ats_auto_router_harvester",
+        targetUrl: "harvest://ats-auto-router",
+        status: "success",
+        durationMs: Math.max(0, Date.now() - startedAt),
+        message: `6-provider ATS auto-router swept ${selectedTargets.length} boards (${jobsFetched} fetched, ${jobsImported} jobs ingested).`,
+        metadata: {
+          targetsChecked: selectedTargets.length,
+          jobsFetched,
+          jobsImported,
+          byProvider,
+        },
+        createdAt: Date.now(),
+      })
+      .catch(() => undefined);
+  }
+
+  return {
+    targetsChecked: selectedTargets.length,
+    jobsFetched,
+    jobsImported,
+    byProvider,
+  };
+}
+
+/**
+ * End-to-end bounded cron/admin harvester for RemoteFeedsHarvester + Channels #1-#6:
+ * - Remotive & Arbeitnow (`RemoteFeedsHarvester`, 2 subrequests)
+ * - Channels #4 & #5: Jobicy & Himalayas (`harvestAndPersistFreeFeeds`, 2 subrequests)
+ * - Channel #6: Rotating 2-3 HTTPS employers via `harvestEmployerSitemapAndJsonLd` (<= 10-15 subrequests)
+ * - Channels #1-#3 + Ashby/Greenhouse/Lever: Tracked 6-provider ATS career pages (<= 4 subrequests)
+ * Each channel family is isolated in its own try/catch so transient upstream failures never abort siblings.
+ */
+export async function runScheduledFreeChannelsHarvest(
+  db: ID1Database,
+  opts?: {
+    rotationKey?: number | undefined;
+    limitPerFeed?: number | undefined;
+    maxEmployerJsonLdTargets?: number | undefined;
+    maxTrackedAtsTargets?: number | undefined;
+    includeRemoteFeeds?: boolean | undefined;
+    explicitEmployerUrls?: readonly string[] | undefined;
+    explicitAtsTargets?: readonly ExplicitAtsHarvestTarget[] | undefined;
+  }
+): Promise<ScheduledFreeChannelsHarvestSummary> {
+  const rotationKey = opts?.rotationKey ?? new Date().getUTCDate();
+  const boundedFeedLimit = Math.min(50, Math.max(5, Math.trunc(opts?.limitPerFeed ?? 35)));
+
+  let remoteFeedsImported = 0;
+  if (opts?.includeRemoteFeeds !== false) {
+    try {
+      const remoteHarvester = new RemoteFeedsHarvester();
+      const remoteJobs = await remoteHarvester.harvestAll(boundedFeedLimit);
+      const persistedRemote = await remoteHarvester.ingestIntoDatabase(db, remoteJobs);
+      remoteFeedsImported = persistedRemote.jobsImported;
+    } catch (remoteErr) {
+      console.error("[ScheduledFreeChannels] RemoteFeedsHarvester failed:", remoteErr);
+    }
+  }
+
+  let employerTargets: EmployerHarvestTarget[] = [];
+  let freeFeeds: FreeFeedsPersistResult | null = null;
+  try {
+    employerTargets = await selectRotatingEmployerSitemapTargets(db, {
+      maxEmployers: opts?.maxEmployerJsonLdTargets ?? DEFAULT_SCHEDULED_EMPLOYER_JSONLD_TARGETS,
+      rotationKey,
+      explicitEmployerUrls: opts?.explicitEmployerUrls,
+    });
+    freeFeeds = await harvestAndPersistFreeFeeds(db, {
+      limitPerFeed: boundedFeedLimit,
+      employers: employerTargets,
+    });
+  } catch (freeFeedsErr) {
+    console.error("[ScheduledFreeChannels] FreeFeedsHarvester failed:", freeFeedsErr);
+  }
+
+  let trackedAts: TrackedAtsHarvestResult = {
+    targetsChecked: 0,
+    jobsFetched: 0,
+    jobsImported: 0,
+    byProvider: {},
+  };
+  try {
+    trackedAts = await harvestTrackedAtsCareerPages(db, {
+      maxTargets: opts?.maxTrackedAtsTargets ?? DEFAULT_SCHEDULED_TRACKED_ATS_TARGETS,
+      rotationKey,
+      explicitTargets: opts?.explicitAtsTargets,
+    });
+  } catch (atsErr) {
+    console.error("[ScheduledFreeChannels] Tracked 6-provider ATS sweep failed:", atsErr);
+  }
+
+  return {
+    remoteFeedsImported,
+    freeFeeds,
+    trackedAts,
+    employerJsonLdTargetsCount: employerTargets.length,
+  };
+}
 
 function stripTrackingParams(rawUrl: string): string {
   try {
@@ -3680,21 +4166,37 @@ export default {
           }
         }
 
-        // Also sweep direct ATS boards in background
+        // Also sweep direct ATS boards (SMB catalogue + tracked 6-provider ATS auto-router) in background
         const smbHarvester = new SmbHarvester();
         ctx.waitUntil(
-          smbHarvester.syncWithDatabase(env.DB).then(async (res) => {
+          (async () => {
+            const [smbRes, trackedAtsRes] = await Promise.all([
+              smbHarvester.syncWithDatabase(env.DB).catch((err) => {
+                console.error("[WeeklySweep] Direct SMB ATS sweep error:", err);
+                return { jobsAdded: 0 };
+              }),
+              harvestTrackedAtsCareerPages(env.DB, { maxTargets: 6 }).catch((err) => {
+                console.error("[WeeklySweep] Tracked 6-provider ATS sweep error:", err);
+                return { targetsChecked: 0, jobsFetched: 0, jobsImported: 0, byProvider: {} };
+              }),
+            ]);
+            const totalAtsJobs = smbRes.jobsAdded + trackedAtsRes.jobsImported;
             await logRepo.log({
               id: `log_weekly_sweep_${Date.now()}`,
               agentName: "weekly_sweep_orchestrator",
               targetUrl: "cron://weekly-sweep-manual",
               status: "success",
               durationMs: 0,
-              message: `Weekly sweep successfully synchronized ${res.jobsAdded} jobs and dispatched ${taskIds.length} company re-crawls.`,
-              metadata: { dispatched: taskIds.length, jobsAdded: res.jobsAdded },
+              message: `Weekly sweep successfully synchronized ${totalAtsJobs} jobs and dispatched ${taskIds.length} company re-crawls.`,
+              metadata: {
+                dispatched: taskIds.length,
+                jobsAdded: totalAtsJobs,
+                smbJobsAdded: smbRes.jobsAdded,
+                trackedAtsImported: trackedAtsRes.jobsImported,
+              },
               createdAt: Date.now(),
             });
-          }).catch((err) => {
+          })().catch((err) => {
             console.error("[WeeklySweep] Direct ATS sweep error:", err);
           })
         );
@@ -4265,20 +4767,48 @@ export default {
       );
     }
 
-    // 15d. Admin API: Harvest All-Type Remote Jobs (Remotive & Arbeitnow) — True Async 202
+    // 15d. Admin API: Harvest All-Type Remote & Free Feeds (Remotive, Arbeitnow, Jobicy, Himalayas, Employer JSON-LD) — True Async 202
     if (path === "/api/admin/harvest/remote" && request.method === "POST") {
       if (!(await isAuthorized(request, url, env))) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
-      const body = (await request.json().catch(() => ({}))) as { limit?: unknown };
-      const rawLimit = typeof body.limit === "number" && Number.isFinite(body.limit) ? body.limit : 40;
+      const rawBody: unknown = await request.json().catch(() => ({}));
+      const body: Record<string, unknown> =
+        rawBody !== null && typeof rawBody === "object" && !Array.isArray(rawBody)
+          ? (rawBody as Record<string, unknown>)
+          : {};
+      const rawLimit =
+        typeof body["limit"] === "number" && Number.isFinite(body["limit"]) ? body["limit"] : 40;
       const limit = Math.min(Math.max(Math.round(rawLimit), 5), 100);
+      const explicitEmployerUrls = Array.isArray(body["employerUrls"])
+        ? body["employerUrls"]
+            .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+            .slice(0, MAX_SCHEDULED_EMPLOYER_JSONLD_TARGETS)
+        : undefined;
       const harvester = new RemoteFeedsHarvester();
 
       ctx.waitUntil(
         (async () => {
-          const jobs = await harvester.harvestAll(limit);
-          await harvester.ingestIntoDatabase(env.DB, jobs);
+          try {
+            const jobs = await harvester.harvestAll(limit);
+            await harvester.ingestIntoDatabase(env.DB, jobs);
+          } catch (remoteErr) {
+            console.error("[AdminHarvestRemote] Remotive/Arbeitnow feed harvest failed:", remoteErr);
+          }
+
+          try {
+            const employers = await selectRotatingEmployerSitemapTargets(env.DB, {
+              maxEmployers: DEFAULT_SCHEDULED_EMPLOYER_JSONLD_TARGETS,
+              explicitEmployerUrls,
+            });
+            await harvestAndPersistFreeFeeds(env.DB, {
+              limitPerFeed: Math.min(limit, 50),
+              employers,
+            });
+          } catch (freeFeedsErr) {
+            console.error("[AdminHarvestRemote] Jobicy/Himalayas/JSON-LD harvest failed:", freeFeedsErr);
+          }
+
           rulJobAnalyticsCache.invalidate();
         })().catch((err) => {
           console.error("[AdminHarvestRemote] Background remote feed harvest failed:", err);
@@ -4290,8 +4820,116 @@ export default {
           success: true,
           source: "remote_feeds",
           limitPerFeed: limit,
+          channels: ["remotive", "arbeitnow", "jobicy", "himalayas", "employer_jsonld"],
           status: "accepted",
-          message: `Dispatched background harvest for up to ${limit} remote roles per feed (Remotive & Arbeitnow).`,
+          message: `Dispatched background harvest for up to ${limit} remote roles per feed (Remotive, Arbeitnow, Jobicy, Himalayas & Employer JSON-LD).`,
+        },
+        { status: 202 }
+      );
+    }
+
+    // 15d-2. Admin API: Harvest Free Public Feeds (Channels #4 Jobicy, #5 Himalayas, #6 Employer Sitemap/JSON-LD) — True Async 202
+    if (path === "/api/admin/harvest/free-feeds" && request.method === "POST") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const rawBody: unknown = await request.json().catch(() => ({}));
+      const body: Record<string, unknown> =
+        rawBody !== null && typeof rawBody === "object" && !Array.isArray(rawBody)
+          ? (rawBody as Record<string, unknown>)
+          : {};
+      const rawLimit =
+        typeof body["limit"] === "number" && Number.isFinite(body["limit"]) ? body["limit"] : 40;
+      const limitPerFeed = Math.min(Math.max(Math.round(rawLimit), 5), 50);
+      const explicitEmployerUrls = Array.isArray(body["employerUrls"])
+        ? body["employerUrls"]
+            .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+            .slice(0, MAX_SCHEDULED_EMPLOYER_JSONLD_TARGETS)
+        : undefined;
+
+      ctx.waitUntil(
+        (async () => {
+          const employers = await selectRotatingEmployerSitemapTargets(env.DB, {
+            maxEmployers: MAX_SCHEDULED_EMPLOYER_JSONLD_TARGETS,
+            explicitEmployerUrls,
+          });
+          await harvestAndPersistFreeFeeds(env.DB, {
+            limitPerFeed,
+            employers,
+          });
+          rulJobAnalyticsCache.invalidate();
+        })().catch((err) => {
+          console.error("[AdminHarvestFreeFeeds] Background free-feeds harvest failed:", err);
+        })
+      );
+
+      return Response.json(
+        {
+          success: true,
+          source: "free_feeds",
+          limitPerFeed,
+          channels: ["jobicy", "himalayas", "employer_jsonld"],
+          status: "accepted",
+          message: `Dispatched background harvest for Jobicy, Himalayas, and up to ${MAX_SCHEDULED_EMPLOYER_JSONLD_TARGETS} first-party employer sitemap/JSON-LD targets.`,
+        },
+        { status: 202 }
+      );
+    }
+
+    // 15d-3. Admin API: Harvest 6-Provider Direct ATS Auto-Router (Channels #1-#3 + Ashby/Greenhouse/Lever) — True Async 202
+    if (path === "/api/admin/harvest/ats" && request.method === "POST") {
+      if (!(await isAuthorized(request, url, env))) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const rawBody: unknown = await request.json().catch(() => ({}));
+      const body: Record<string, unknown> =
+        rawBody !== null && typeof rawBody === "object" && !Array.isArray(rawBody)
+          ? (rawBody as Record<string, unknown>)
+          : {};
+      const rawLimit =
+        typeof body["limit"] === "number" && Number.isFinite(body["limit"])
+          ? body["limit"]
+          : DEFAULT_SCHEDULED_TRACKED_ATS_TARGETS;
+      const maxTargets = Math.min(
+        Math.max(Math.round(rawLimit), 1),
+        MAX_SCHEDULED_TRACKED_ATS_TARGETS
+      );
+      const explicitTargets: ExplicitAtsHarvestTarget[] | undefined = Array.isArray(
+        body["careersUrls"]
+      )
+        ? body["careersUrls"]
+            .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+            .slice(0, MAX_SCHEDULED_TRACKED_ATS_TARGETS)
+            .map((careersUrl) => ({ careersUrl: careersUrl.trim() }))
+        : undefined;
+
+      ctx.waitUntil(
+        (async () => {
+          await harvestTrackedAtsCareerPages(env.DB, {
+            maxTargets,
+            explicitTargets,
+          });
+          rulJobAnalyticsCache.invalidate();
+        })().catch((err) => {
+          console.error("[AdminHarvestAts] Background 6-provider ATS harvest failed:", err);
+        })
+      );
+
+      return Response.json(
+        {
+          success: true,
+          source: "ats_auto_router",
+          maxTargets,
+          providers: [
+            "ashby",
+            "greenhouse",
+            "lever",
+            "smartrecruiters",
+            "recruitee",
+            "workable",
+          ],
+          status: "accepted",
+          message: `Dispatched background 6-provider ATS harvest across up to ${maxTargets} boards.`,
         },
         { status: 202 }
       );
@@ -5045,17 +5683,45 @@ export default {
         }
 
         // Harvest new companies daily from public sources (HN + GitHub + YC)
-        const harvestManager = new PublicSourceManager(env.DB);
-        await harvestManager.harvestAndGatherAsync("all", 15, orchestrator).catch((err) => {
-          console.error(`[DailyCronTrigger] Public source daily harvest failed:`, err);
-        });
+        // Dispatch crawl targets via DISCOVERY_QUEUE when available to keep cron subrequests strictly <= 35
+        try {
+          const harvestManager = new PublicSourceManager(env.DB);
+          if (env.DISCOVERY_QUEUE) {
+            const profiles = await harvestManager.harvestProfiles("all", 6);
+            const ingested = await harvestManager.ingestProfiles(profiles);
+            for (const target of ingested.targetsToCrawl) {
+              const taskId = `task_harvest_cron_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+              await taskRepo.create({
+                id: taskId,
+                targetUrl: target.url,
+                sourceType: "harvest_all",
+                status: "pending",
+                companyId: target.companyId,
+                jobsFound: 0,
+                metadata: { careersUrl: target.careersUrl, directWebsite: target.url },
+                createdAt: Date.now(),
+              });
+              await env.DISCOVERY_QUEUE.send({
+                type: "DISCOVER_SEED",
+                traceId: taskId,
+                source: "seed_list",
+                sourceUrl: target.url,
+                timestamp: Date.now(),
+                retryCount: 0,
+              });
+            }
+          } else {
+            await harvestManager.harvestAndGatherAsync("all", 4, orchestrator);
+          }
+        } catch (err) {
+          console.error("[DailyCronTrigger] Public source daily harvest failed:", err);
+        }
 
         // Cross-Industry US SMB Harvester Sweep (Healthcare, CleanTech, Robotics, FinTech, etc.)
         try {
           const smbHarvester = new SmbHarvester();
-          const smbBatchSize = 8;
-          const smbStartIndex = (dayOfMonth * smbBatchSize) % SMB_CATALOGUE.length;
-          const dailySmbTargets = SMB_CATALOGUE.slice(smbStartIndex, smbStartIndex + smbBatchSize);
+          const smbBatchSize = 6;
+          const dailySmbTargets = selectRotatingSlice(SMB_CATALOGUE, smbBatchSize, dayOfMonth * smbBatchSize);
           const smbSyncResult = await smbHarvester.syncWithDatabase(env.DB, dailySmbTargets);
 
           await logRepo.log({
@@ -5070,6 +5736,38 @@ export default {
           });
         } catch (smbErr) {
           console.error("[DailyCronTrigger] SMB cross-industry harvest failed:", smbErr);
+        }
+
+        // Ten-Channel Automated Feeds, Bounded Employer Sitemap/JSON-LD, & 6-Provider Direct ATS Auto-Router
+        // Total subrequests in this block: <= 2 (Remotive/Arbeitnow) + 2 (Jobicy/Himalayas) + 10 (2 employers * 5 max) + 4 (ATS) = <= 18
+        try {
+          const freeChannelsSummary = await runScheduledFreeChannelsHarvest(env.DB, {
+            rotationKey: dayOfMonth,
+            limitPerFeed: 35,
+            maxEmployerJsonLdTargets: DEFAULT_SCHEDULED_EMPLOYER_JSONLD_TARGETS,
+            maxTrackedAtsTargets: DEFAULT_SCHEDULED_TRACKED_ATS_TARGETS,
+          });
+          await logRepo.log({
+            id: `log_ten_channels_cron_${Date.now()}`,
+            agentName: "ten_channels_cron_scheduler",
+            targetUrl: "cron://ten-free-channels",
+            status: "success",
+            durationMs: 0,
+            message: `Scheduled ten-channel sweep ingested ${freeChannelsSummary.remoteFeedsImported} remote-feed jobs, ${freeChannelsSummary.freeFeeds?.jobsImported ?? 0} free-feed/JSON-LD jobs, and ${freeChannelsSummary.trackedAts.jobsImported} 6-provider ATS jobs.`,
+            metadata: {
+              remoteFeedsImported: freeChannelsSummary.remoteFeedsImported,
+              jobicyCount: freeChannelsSummary.freeFeeds?.jobicyCount ?? 0,
+              himalayasCount: freeChannelsSummary.freeFeeds?.himalayasCount ?? 0,
+              employerJsonLdCount: freeChannelsSummary.freeFeeds?.employerJsonLdCount ?? 0,
+              employerJsonLdTargetsCount: freeChannelsSummary.employerJsonLdTargetsCount,
+              trackedAtsTargetsChecked: freeChannelsSummary.trackedAts.targetsChecked,
+              trackedAtsJobsImported: freeChannelsSummary.trackedAts.jobsImported,
+              trackedAtsByProvider: freeChannelsSummary.trackedAts.byProvider,
+            },
+            createdAt: Date.now(),
+          });
+        } catch (tenChannelErr) {
+          console.error("[DailyCronTrigger] Ten-channel scheduled harvest failed:", tenChannelErr);
         }
 
         // 2b. Daily 1/7th Rolling Cohort Sweep (Weekly Continuous Scan across all companies)

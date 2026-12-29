@@ -12,7 +12,13 @@ import {
 } from "../types/domain.js";
 import { ExtractMessage } from "../types/queues.js";
 import { JobRepository, LogRepository, CompanyRepository } from "../db/repositories.js";
-import { isIgnoredSourceDomain } from "../utils/source-policy.js";
+import { AtsHarvester, type AtsJobPosting, type AtsProvider } from "../harvesters/ats-harvester.js";
+import {
+  extractJsonLdJobPostings,
+  harvestEmployerSitemapAndJsonLd,
+  type FreeFeedJob,
+} from "../harvesters/free-feeds-harvester.js";
+import { isIgnoredSourceDomain, normalizeDomain } from "../utils/source-policy.js";
 import { decodeCloudflareEmailProtection, isCloudflareEmailProtectionUrl } from "../services/link-checker.js";
 import { getUsState } from "../utils/us-states.js";
 import { classifyRemoteWork } from "../utils/remote-classifier.js";
@@ -27,6 +33,7 @@ const TECH_SKILLS = [
 
 export class JobExtractorAgent extends BaseAgent {
   public readonly name = "job_extractor_agent";
+  private readonly atsHarvester = new AtsHarvester();
 
   constructor(
     private readonly jobRepo: JobRepository,
@@ -51,6 +58,41 @@ export class JobExtractorAgent extends BaseAgent {
         return Ok([]);
       }
 
+      const existingCompany =
+        !msg.directoryHost && this.companyRepo
+          ? await this.companyRepo.findById(msg.companyId)
+          : null;
+
+      // Fast-path 1: 6-provider Direct ATS Auto-Router (Ashby, Greenhouse, Lever, SmartRecruiters, Recruitee, Workable)
+      const detectedAts = !msg.directoryHost
+        ? this.atsHarvester.detectAtsProvider(targetUrl)
+        : null;
+      if (detectedAts !== null) {
+        const safeTokenSlug = detectedAts.boardToken
+          .toLowerCase()
+          .replace(/[^a-z0-9-]/g, "-")
+          .slice(0, 60);
+        const atsCompanyDomain =
+          normalizeDomain(existingCompany?.domain ?? "") ||
+          `${safeTokenSlug || "board"}.${detectedAts.provider}.ats`;
+        const atsCompanyName = existingCompany?.name || detectedAts.boardToken;
+        const atsPostings = await this.atsHarvester.harvestFromCareersUrl(
+          atsCompanyDomain,
+          atsCompanyName,
+          targetUrl
+        );
+        if (atsPostings.length > 0) {
+          const atsJobs = await this.persistAtsPostings(
+            msg,
+            atsPostings,
+            detectedAts.provider,
+            startTime,
+            targetUrl
+          );
+          return Ok(atsJobs);
+        }
+      }
+
       const fetchResult = await this.safeFetch(targetUrl, { timeoutMs: 8000, directoryHost: msg.directoryHost });
       if (!fetchResult.ok) {
         await this.recordLog(
@@ -63,6 +105,32 @@ export class JobExtractorAgent extends BaseAgent {
       }
 
       const html = fetchResult.value;
+      const resolvedDomain = !msg.directoryHost
+        ? this.resolveEmployerDomain(existingCompany?.domain, targetUrl)
+        : "";
+      const resolvedName = existingCompany?.name || resolvedDomain || msg.companyId;
+
+      // Fast-path 2a: Zero-LLM inline Schema.org JobPosting JSON-LD on already-fetched HTML (0 extra subrequests)
+      if (!msg.directoryHost && resolvedDomain) {
+        const inlineJsonLd = extractJsonLdJobPostings(
+          html,
+          targetUrl,
+          resolvedDomain,
+          resolvedName,
+          targetUrl
+        );
+        if (inlineJsonLd.length > 0) {
+          const jsonLdJobs = await this.persistStructuredFeedPostings(
+            msg,
+            inlineJsonLd,
+            "inline_jsonld",
+            startTime,
+            targetUrl
+          );
+          return Ok(jsonLdJobs);
+        }
+      }
+
       const $ = cheerio.load(html);
 
       const maxDirectoryJobs = 20;
@@ -70,6 +138,33 @@ export class JobExtractorAgent extends BaseAgent {
       if (msg.directoryHost && rawJobs.length > maxDirectoryJobs) {
         return Err(new Error("Remote directory page exceeds 20-job extraction budget"));
       }
+
+      // Fast-path 2b: Bounded sitemap.xml + Schema.org JobPosting JSON-LD fallback when static HTML has 0 listings
+      if (
+        !msg.directoryHost &&
+        rawJobs.length === 0 &&
+        detectedAts === null &&
+        resolvedDomain &&
+        targetUrl.startsWith("https://")
+      ) {
+        const sitemapJsonLd = await harvestEmployerSitemapAndJsonLd(
+          resolvedDomain,
+          resolvedName,
+          targetUrl,
+          { maxSubrequests: 4, maxCandidateUrls: 3 }
+        );
+        if (sitemapJsonLd.length > 0) {
+          const sitemapJobs = await this.persistStructuredFeedPostings(
+            msg,
+            sitemapJsonLd,
+            "sitemap_jsonld",
+            startTime,
+            targetUrl
+          );
+          return Ok(sitemapJobs);
+        }
+      }
+
       const jobs: Job[] = [];
       const now = Date.now();
 
@@ -774,6 +869,160 @@ export class JobExtractorAgent extends BaseAgent {
       return "People & HR";
     }
     return "General";
+  }
+
+  private resolveEmployerDomain(companyDomain: string | undefined, targetUrl: string): string {
+    const fromCompany = normalizeDomain(companyDomain ?? "");
+    if (fromCompany) return fromCompany;
+    try {
+      return normalizeDomain(new URL(targetUrl).hostname);
+    } catch {
+      return "";
+    }
+  }
+
+  private async persistAtsPostings(
+    msg: ExtractMessage,
+    postings: readonly AtsJobPosting[],
+    provider: AtsProvider,
+    startTime: number,
+    targetUrl: string
+  ): Promise<Job[]> {
+    const jobs: Job[] = [];
+    const now = Date.now();
+
+    for (const posting of postings) {
+      const contentHash = await this.generateContentHash(
+        msg.companyId,
+        posting.title,
+        posting.applyUrl
+      );
+      const job: Job = {
+        id: `job_${msg.companyId}_${contentHash.substring(0, 12)}`,
+        companyId: msg.companyId,
+        careerPageId: msg.careerPageId,
+        title: posting.title,
+        department: posting.department,
+        seniorityLevel: posting.seniorityLevel,
+        techCategory: posting.techCategory,
+        isTechRole: this.isTechnicalJob(
+          posting.title,
+          posting.descriptionSummary,
+          posting.skills
+        ),
+        employmentType: posting.employmentType,
+        location: posting.location,
+        isRemote: posting.isRemote,
+        remoteScope: posting.remoteScope ?? (posting.isRemote ? "worldwide" : "onsite"),
+        skills: posting.skills,
+        descriptionSummary: posting.descriptionSummary,
+        applyType: "url",
+        applyTarget: posting.applyUrl,
+        status: "open",
+        contentHash,
+        firstSeenAt: now,
+        lastSeenAt: now,
+        ...(posting.postedAt !== undefined && posting.postedAt !== null
+          ? { postedAt: posting.postedAt }
+          : {}),
+      };
+
+      if (await this.jobRepo.upsert(job)) {
+        jobs.push(job);
+      }
+    }
+
+    if (this.companyRepo && jobs.length > 0) {
+      try {
+        await this.companyRepo.recalculateDepartmentWeights(msg.companyId);
+      } catch (recalcErr) {
+        console.warn(
+          `[JobExtractorAgent] Failed to recalculate department weights for ${msg.companyId}:`,
+          recalcErr
+        );
+      }
+    }
+
+    await this.recordLog(
+      targetUrl,
+      "success",
+      Date.now() - startTime,
+      `Extracted ${jobs.length} jobs via direct ATS (${provider}) for company ${msg.companyId}`,
+      { provider, jobTitles: jobs.map((j) => j.title) }
+    );
+
+    return jobs;
+  }
+
+  private async persistStructuredFeedPostings(
+    msg: ExtractMessage,
+    postings: readonly FreeFeedJob[],
+    channelMode: "inline_jsonld" | "sitemap_jsonld",
+    startTime: number,
+    targetUrl: string
+  ): Promise<Job[]> {
+    const jobs: Job[] = [];
+    const now = Date.now();
+
+    for (const item of postings) {
+      const contentHash = await this.generateContentHash(
+        msg.companyId,
+        item.title,
+        item.applyUrl
+      );
+      const job: Job = {
+        id: `job_${msg.companyId}_${contentHash.substring(0, 12)}`,
+        companyId: msg.companyId,
+        careerPageId: msg.careerPageId,
+        title: item.title,
+        department: item.department,
+        seniorityLevel: item.seniorityLevel,
+        techCategory: item.techCategory,
+        isTechRole: item.isTechRole,
+        employmentType: item.employmentType,
+        location: item.location,
+        isRemote: item.isRemote,
+        remoteScope: item.remoteScope,
+        isAsyncFriendly: item.isAsyncFriendly,
+        skills: item.skills,
+        descriptionSummary: item.descriptionSummary,
+        applyType: "url",
+        applyTarget: item.applyUrl,
+        status: "open",
+        contentHash,
+        firstSeenAt: now,
+        lastSeenAt: now,
+        ...(item.salaryMin !== undefined ? { salaryMin: item.salaryMin } : {}),
+        ...(item.salaryMax !== undefined ? { salaryMax: item.salaryMax } : {}),
+        ...(item.salaryCurrency !== undefined ? { salaryCurrency: item.salaryCurrency } : {}),
+        ...(item.postedAt !== undefined ? { postedAt: item.postedAt } : {}),
+      };
+
+      if (await this.jobRepo.upsert(job)) {
+        jobs.push(job);
+      }
+    }
+
+    if (this.companyRepo && jobs.length > 0) {
+      try {
+        await this.companyRepo.recalculateDepartmentWeights(msg.companyId);
+      } catch (recalcErr) {
+        console.warn(
+          `[JobExtractorAgent] Failed to recalculate department weights for ${msg.companyId}:`,
+          recalcErr
+        );
+      }
+    }
+
+    await this.recordLog(
+      targetUrl,
+      "success",
+      Date.now() - startTime,
+      `Extracted ${jobs.length} jobs via Schema.org JobPosting (${channelMode}) for company ${msg.companyId}`,
+      { channelMode, jobTitles: jobs.map((j) => j.title) }
+    );
+
+    return jobs;
   }
 
   /**
