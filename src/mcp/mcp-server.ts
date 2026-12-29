@@ -28,6 +28,11 @@ import {
   RUL_SQLITE_WASM_VERSION,
   RUL_SQLITE_ENGINE_HEADER,
 } from "../analytics/rul-sqlite-runtime.js";
+import { SOURCE_TRUST_SNAPSHOT } from "../public-data/source-trust-snapshot.js";
+import {
+  buildTrustSummary,
+  querySourceProvenance,
+} from "../public-data/provenance-graph.js";
 import {
   REGION_KEYS,
   TECH_CATEGORY_KEYS,
@@ -102,6 +107,7 @@ export const PUBLIC_READ_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
   "list_job_channels",
   "read_job_channel",
   "preview_linkedin_post",
+  "get_source_provenance",
 ]);
 
 export const PUBLIC_JSONRPC_METHODS: ReadonlySet<string> = new Set([
@@ -140,6 +146,7 @@ export const READ_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
   "read_job_channel",
   "preview_linkedin_post",
   "studio_mcp_status",
+  "get_source_provenance",
 ]);
 
 const TOOL_ANNOTATIONS: Record<string, { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }> = {
@@ -169,6 +176,7 @@ const TOOL_ANNOTATIONS: Record<string, { readOnlyHint: boolean; destructiveHint:
   studio_mcp_status: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   studio_mcp_call: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   batch_execute: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  get_source_provenance: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
 
 export interface McpIntegrationOptions {
@@ -1123,6 +1131,18 @@ export class McpServerHandler {
         },
       },
       {
+        name: "get_source_provenance",
+        description: "Return verified upstream dataset source provenance (repo, pinned commit SHA, SPDX license, freshness/trust status PASS/WARN/FAIL/UNATTESTED/RATE_LIMITED/UNKNOWN) and optional ATS/tech-stack graph counts. Public read-only tool: zero network calls and zero fabricated PASS.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            source_id: { type: "string", description: "Optional registry source ID to inspect (omit to return all verified sources)" },
+            include_graph: { type: "boolean", description: "When true, include ATS distribution and top tech-stack counts across current open listings (default false)" },
+          },
+          additionalProperties: false,
+        },
+      },
+      {
         name: "batch_execute",
         description: "Execute 1 to 16 MCP tool calls in a single round-trip with per-item error isolation and optional read_only enforcement.",
         inputSchema: {
@@ -1196,6 +1216,7 @@ export class McpServerHandler {
         return {
           total_matches: res.pagination.total,
           returned: res.items.length,
+          trustSummary: buildTrustSummary(SOURCE_TRUST_SNAPSHOT),
           jobs: res.items.map((j) => ({
             id: j.id,
             title: j.title,
@@ -1249,6 +1270,7 @@ export class McpServerHandler {
         });
         return {
           total: res.pagination.total,
+          trustSummary: buildTrustSummary(SOURCE_TRUST_SNAPSHOT),
           companies: res.items.map((c) => ({
             id: c.id,
             name: c.name,
@@ -1982,6 +2004,31 @@ export class McpServerHandler {
           dryRun: args.dryRun === undefined ? undefined : args.dryRun === true,
           confirmWrite: args.confirmWrite === true,
         });
+      }
+
+      case "get_source_provenance": {
+        const sourceId = typeof args.source_id === "string" ? args.source_id : undefined;
+        const includeGraph = args.include_graph === true;
+        if (includeGraph) {
+          const [jobRes, compRes] = await Promise.all([
+            this.jobRepo.listPaged({ page: 1, limit: 100, techOnly: false }),
+            this.companyRepo.listPaged({ page: 1, limit: 100 }),
+          ]);
+          return querySourceProvenance(
+            { source_id: sourceId, include_graph: true },
+            SOURCE_TRUST_SNAPSHOT,
+            {
+              jobs: jobRes.items.map((j) => ({
+                applyTarget: j.applyTarget,
+                skills: j.skills,
+              })),
+              companies: compRes.items.map((c) => ({
+                techStack: c.techStack,
+              })),
+            }
+          );
+        }
+        return querySourceProvenance({ source_id: sourceId }, SOURCE_TRUST_SNAPSHOT);
       }
 
       case "batch_execute": {
