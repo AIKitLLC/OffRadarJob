@@ -252,7 +252,7 @@ Before migrations, the job runs `wrangler whoami` and `wrangler d1 list`, and fa
 
 ## 🤖 Contributing & Agent Guidelines
 
-Autonomous coding agents and human contributors are welcome! Start with [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, and the pull-request flow, and please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Autonomous coding agents and human contributors are welcome! Start with [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, and the pull-request flow, see the [Public Roadmap, Open-vs-Hosted Boundaries & 16-Source Attribution](docs/roadmap/README.md), and please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ### Golden Rule for Agents: Check for Duplicates First
 Before creating any GitHub issue, bug report, or feature request, you **must** query GitHub to verify whether an equivalent issue already exists:
