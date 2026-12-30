@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import {
   buildPublicDataset,
   loadContributionFiles,
+  preserveEmptySourcesFromExisting,
   writePublishedDataset,
 } from "../src/public-data/builder.js";
 import type { GatheredSnapshot } from "../src/public-data/github-gather.js";
@@ -85,15 +86,40 @@ function main(): void {
 
   let companies: PublicCompanyRecord[] = [];
   let jobs: PublicJobRecord[] = [];
+  const allowEmptySources = process.argv.includes("--allow-empty-source");
+  const existingCompanies = readExistingNdjson<PublicCompanyRecord>(
+    join(dataDir, "published", "companies.ndjson")
+  );
+  const existingJobs = readExistingNdjson<PublicJobRecord>(
+    join(dataDir, "published", "jobs.ndjson")
+  );
 
   if (existsSync(inputPath)) {
     const snapshot = JSON.parse(readFileSync(inputPath, "utf8")) as GatheredSnapshot;
-    companies = snapshot.companies ?? [];
-    jobs = snapshot.jobs ?? [];
-    console.log(`Loaded gathered snapshot from ${inputPath}: ${companies.length} companies, ${jobs.length} jobs.`);
+    const rawCompanies = snapshot.companies ?? [];
+    const rawJobs = snapshot.jobs ?? [];
+    console.log(`Loaded gathered snapshot from ${inputPath}: ${rawCompanies.length} companies, ${rawJobs.length} jobs.`);
+    const guarded = preserveEmptySourcesFromExisting({
+      incomingCompanies: rawCompanies,
+      incomingJobs: rawJobs,
+      snapshotSources: snapshot.sources,
+      existingCompanies,
+      existingJobs,
+      allowEmptySources,
+    });
+    companies = guarded.companies;
+    jobs = guarded.jobs;
+    if (guarded.preservedSources.length > 0) {
+      for (const p of guarded.preservedSources) {
+        console.log(
+          `WARN: Preserved ${p.preservedCompanies} companies, ${p.preservedJobs} jobs for empty source "${p.sourceId}" ` +
+            `(reason=${p.reason}, skipped=${p.skipped}, warnings=${p.warningsCount}).`
+        );
+      }
+    }
   } else {
-    companies = readExistingNdjson<PublicCompanyRecord>(join(dataDir, "published", "companies.ndjson"));
-    jobs = readExistingNdjson<PublicJobRecord>(join(dataDir, "published", "jobs.ndjson"));
+    companies = existingCompanies;
+    jobs = existingJobs;
     console.log(`No gathered snapshot at ${inputPath}; reusing existing published records (${companies.length} companies, ${jobs.length} jobs).`);
   }
 
