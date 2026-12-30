@@ -452,6 +452,123 @@ export function loadContributionFiles(dataDir: string): {
   return { companySubmissions, jobSubmissions, errors };
 }
 
+export interface SourceGatherTelemetry {
+  sourceId: string;
+  companiesCount: number;
+  jobsCount: number;
+  skipped: number;
+  warnings: string[];
+}
+
+export interface PreservedSourceReceipt {
+  sourceId: string;
+  preservedCompanies: number;
+  preservedJobs: number;
+  skipped: number;
+  warningsCount: number;
+  reason: "silent_empty_payload" | "warnings_with_zero_rows";
+}
+
+export interface PreserveEmptySourcesResult {
+  companies: PublicCompanyRecord[];
+  jobs: PublicJobRecord[];
+  preservedSources: PreservedSourceReceipt[];
+}
+
+/**
+ * Prevents transient empty upstream responses (e.g. HTTP 200 [], 401/403/404, 429,
+ * or timeouts) from silently wiping a registered source's previously published
+ * records during automated public dataset syncs.
+ *
+ * Only preserves sources that:
+ * - appear in `snapshotSources` (so disabled/removed sources still retire cleanly),
+ * - are not `community-contributions` (always loaded fresh from disk),
+ * - returned 0 companies and 0 jobs in the gathered snapshot.
+ *
+ * Preserved records still flow through `buildPublicDataset` license, dedup,
+ * staleness pruning (`maxJobAgeDays`), and byte-cap checks.
+ */
+export function preserveEmptySourcesFromExisting(input: {
+  incomingCompanies: PublicCompanyRecord[];
+  incomingJobs: PublicJobRecord[];
+  snapshotSources?: readonly SourceGatherTelemetry[] | undefined;
+  existingCompanies: PublicCompanyRecord[];
+  existingJobs: PublicJobRecord[];
+  allowEmptySources?: boolean | undefined;
+}): PreserveEmptySourcesResult {
+  if (input.allowEmptySources || !input.snapshotSources || input.snapshotSources.length === 0) {
+    return {
+      companies: [...input.incomingCompanies],
+      jobs: [...input.incomingJobs],
+      preservedSources: [],
+    };
+  }
+
+  const telemetryBySource = new Map<string, SourceGatherTelemetry>();
+  for (const s of input.snapshotSources) {
+    telemetryBySource.set(s.sourceId, s);
+  }
+
+  const incomingCompanyCount = new Map<string, number>();
+  for (const c of input.incomingCompanies) {
+    incomingCompanyCount.set(c.sourceId, (incomingCompanyCount.get(c.sourceId) ?? 0) + 1);
+  }
+  const incomingJobCount = new Map<string, number>();
+  for (const j of input.incomingJobs) {
+    incomingJobCount.set(j.sourceId, (incomingJobCount.get(j.sourceId) ?? 0) + 1);
+  }
+
+  const existingCompaniesBySource = new Map<string, PublicCompanyRecord[]>();
+  for (const c of input.existingCompanies) {
+    if (c.sourceId === "community-contributions") continue;
+    const list = existingCompaniesBySource.get(c.sourceId);
+    if (list) list.push(c);
+    else existingCompaniesBySource.set(c.sourceId, [c]);
+  }
+  const existingJobsBySource = new Map<string, PublicJobRecord[]>();
+  for (const j of input.existingJobs) {
+    if (j.sourceId === "community-contributions") continue;
+    const list = existingJobsBySource.get(j.sourceId);
+    if (list) list.push(j);
+    else existingJobsBySource.set(j.sourceId, [j]);
+  }
+
+  const candidateSourceIds = new Set<string>([
+    ...existingCompaniesBySource.keys(),
+    ...existingJobsBySource.keys(),
+  ]);
+
+  const companies = [...input.incomingCompanies];
+  const jobs = [...input.incomingJobs];
+  const preservedSources: PreservedSourceReceipt[] = [];
+
+  for (const sourceId of [...candidateSourceIds].sort()) {
+    const telemetry = telemetryBySource.get(sourceId);
+    if (!telemetry) continue;
+    if (telemetry.companiesCount > 0 || telemetry.jobsCount > 0) continue;
+    if ((incomingCompanyCount.get(sourceId) ?? 0) > 0 || (incomingJobCount.get(sourceId) ?? 0) > 0) {
+      continue;
+    }
+
+    const prevCompanies = existingCompaniesBySource.get(sourceId) ?? [];
+    const prevJobs = existingJobsBySource.get(sourceId) ?? [];
+    if (prevCompanies.length === 0 && prevJobs.length === 0) continue;
+
+    companies.push(...prevCompanies);
+    jobs.push(...prevJobs);
+    preservedSources.push({
+      sourceId,
+      preservedCompanies: prevCompanies.length,
+      preservedJobs: prevJobs.length,
+      skipped: telemetry.skipped,
+      warningsCount: telemetry.warnings.length,
+      reason: telemetry.warnings.length > 0 ? "warnings_with_zero_rows" : "silent_empty_payload",
+    });
+  }
+
+  return { companies, jobs, preservedSources };
+}
+
 export function writePublishedDataset(dataDir: string, output: BuildDatasetOutput): void {
   const pubDir = join(dataDir, "published");
   mkdirSync(pubDir, { recursive: true });
