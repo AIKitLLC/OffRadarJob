@@ -1,0 +1,89 @@
+# Weekly multi-ecosystem OSS job-data, runtime dependency, and MCP spec tracker (#131).
+# Updates a single deduplicated tracker issue (zero duplicate issues, zero contents: write).
+# All third-party actions are pinned to full 40-char commit SHAs.
+# Zero secrets in tracker issue body or Job Summary.
+name: Ops Watch
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ops-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: check upstream repos, rul-sqlite, and MCP spec
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.3"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ops-watch checks
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node --import tsx scripts/ops-watch.ts --output-md ops-watch-report.md --output-json ops-watch-report.json
+
+      - name: Publish report to Job Summary
+        run: cat ops-watch-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create or update single deduplicated tracker issue
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          REPORT_PATH: ops-watch-report.md
+        with:
+          script: |
+            const fs = require("node:fs");
+            const marker = "<!-- offradarjob-ops-watch-tracker -->";
+            const title = "ops(watch): Weekly OSS job-data, ATS & MCP spec tracker";
+            const body = fs.readFileSync(process.env.REPORT_PATH, "utf8");
+            const { owner, repo } = context.repo;
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: "open",
+              per_page: 100,
+            });
+            const existing = issues.find(
+              (issue) => !issue.pull_request && typeof issue.body === "string" && issue.body.includes(marker)
+            );
+            if (existing) {
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: existing.number,
+                title,
+                body,
+              });
+              core.info(`Updated existing ops-watch tracker issue #${existing.number}`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner,
+                repo,
+                title,
+                body,
+              });
+              core.info(`Created single ops-watch tracker issue #${created.data.number}`);
+            }
