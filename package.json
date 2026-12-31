@@ -31,6 +31,7 @@
     "labs:run": "tsx labs/run-labs.ts",
     "ops:watch": "tsx scripts/ops-watch.ts",
     "ci:summary": "tsx scripts/write-ci-summary.ts",
+    "ci:trend": "tsx scripts/update-ci-trend.ts",
     "cf-db:init": "wrangler d1 execute DB --local --file=migrations/0001_initial_schema.sql"
   },
   "dependencies": {
