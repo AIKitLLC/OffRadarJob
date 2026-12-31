@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   appendQualityTrendHistory,
@@ -73,4 +77,46 @@ describe("Issue #123: CI Lens trend store, SHA-256 dedup & gzip+base64 compactio
     ).toThrow(/checksum mismatch/);
     expect(() => compactPayloadGzipBase64(raw, 10)).toThrow(/exceeds budget/);
   });
+
+  it("updates history.json and compacted gzip+base64 output via scripts/update-ci-trend.ts", () => {
+    const dir = mkdtempSync(join(tmpdir(), "offradar-ci-trend-"));
+    try {
+      const historyPath = join(dir, "history.json");
+      const compactPath = join(dir, "history.gz.json");
+      const out = execFileSync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          "scripts/update-ci-trend.ts",
+          "--manifest",
+          "data/published/manifest.json",
+          "--history",
+          historyPath,
+          "--compact-out",
+          compactPath,
+          "--sha",
+          "abc1234",
+        ],
+        { encoding: "utf8" }
+      );
+      const summary = JSON.parse(out) as { ok: boolean; entries: number; retentionDays: number };
+      expect(summary.ok).toBe(true);
+      expect(summary.entries).toBe(1);
+      expect(summary.retentionDays).toBe(90);
+
+      const history = JSON.parse(readFileSync(historyPath, "utf8")) as {
+        entries: Array<{ commitSha: string; cleanPct: number | null }>;
+      };
+      expect(history.entries[0]?.commitSha).toBe("abc1234");
+      expect(history.entries[0]?.cleanPct).toBeNull();
+
+      const compacted = JSON.parse(readFileSync(compactPath, "utf8")) as Parameters<
+        typeof expandPayloadGzipBase64
+      >[0];
+      expect(expandPayloadGzipBase64(compacted)).toBe(readFileSync(historyPath, "utf8"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
 });
