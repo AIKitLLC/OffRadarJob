@@ -59,8 +59,11 @@ function assertCleanRecord(record: unknown): void {
   expect(findPhoneNumbers(serialized)).toEqual([]);
 }
 
+// ADR 0005 exception: follows its default branch, license re-verified on every gather.
+const BRANCH_FOLLOWING_IDS: ReadonlySet<string> = new Set(["hiring-without-whiteboards"]);
+
 describe("Channels 7-10 public GitHub source registry expansion", () => {
-  it("registers 16 strictly permissive-SPDX sources with unique IDs/repos and 40-hex pinned SHAs", () => {
+  it("registers 16 strictly permissive-SPDX sources with unique IDs/repos and 40-hex pinned SHAs (except branch-following sources)", () => {
     const raw = JSON.parse(
       readFileSync(join(process.cwd(), "data", "registry", "sources.json"), "utf8")
     );
@@ -78,7 +81,8 @@ describe("Channels 7-10 public GitHub source registry expansion", () => {
       expect(src.enabled).toBe(true);
 
       if (src.adapter !== "offradar_public_api") {
-        expect(src.pinnedSha).toMatch(/^[0-9a-f]{40}$/);
+        if (BRANCH_FOLLOWING_IDS.has(src.id)) expect(src.pinnedSha).toBeUndefined();
+        else expect(src.pinnedSha).toMatch(/^[0-9a-f]{40}$/);
         expect(src.defaultBranch?.length).toBeGreaterThan(0);
       }
     }

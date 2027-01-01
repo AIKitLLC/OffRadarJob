@@ -72,7 +72,7 @@ Core code, datasets, schemas, verification tooling, and offline MCP stay 100% op
 | --- | --- | --- |
 | Source registry (`data/registry/sources.json`) | 100% open in repo | Reads pinned snapshots |
 | Dataset compiler, SPDX gate & empty-source guard (`src/public-data/builder.ts`) | 100% open (`npm run public-data:build`) | Scheduled via `Public Data Sync` PR workflow |
-| Published open corpus (`data/published/*.ndjson`, `manifest.json`) | 100% open (SHA-256 checksummed, `< 3 MB`) | Served read-only via `/api/public-data/*` |
+| Published open corpus (`data/published/*.ndjson`, `manifest.json`) | 100% open (SHA-256 checksummed, `< 4 MiB`) | Served read-only via `/api/public-data/*` |
 | Reproducibility spec & CycloneDX 1.5 SBOM (`reproducibility/SPEC.md`) | 100% open (`npm run trust:repro`) | Verified in CI |
 | Deterministic 2x2 micro-labs (`labs/`) | 100% open (`npm run labs:run`) | Not required at runtime |
 | Offline stdio MCP (`rul-sqlite-wasm` v0.3.0) | 100% open (`npm run mcp:offline`) | Hosted stateless MCP at `/mcp` (`27` tools post-`b4ba40a`) |
