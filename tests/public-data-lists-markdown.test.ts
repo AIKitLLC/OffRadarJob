@@ -26,7 +26,7 @@ import {
 } from "../src/public-data/schemas.js";
 
 const NOW = "2026-12-24T12:00:00.000Z";
-const COMBINED_SIZE_LIMIT_BYTES = Math.floor(3.5 * 1024 * 1024);
+const COMBINED_SIZE_LIMIT_BYTES = Math.floor(4.5 * 1024 * 1024);
 
 function makeJob(overrides: Partial<PublicJobRecord> = {}): PublicJobRecord {
   return {

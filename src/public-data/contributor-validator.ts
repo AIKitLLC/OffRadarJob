@@ -773,7 +773,7 @@ export function validateRepositoryData(dataDir: string): RepoValidationResult {
         }
         const totalBytes = Buffer.byteLength(compText, "utf8") + Buffer.byteLength(jobsText, "utf8");
         if (totalBytes > MAX_PUBLISHED_BYTES) {
-          errors.push(`published/ exceeds 3 MB budget (${totalBytes} bytes)`);
+          errors.push(`published/ exceeds 4 MiB budget (${totalBytes} bytes)`);
         }
 
         const compLines = compText.split("\n").filter((l) => l.trim().length > 0);

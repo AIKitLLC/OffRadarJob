@@ -41,6 +41,7 @@ import {
   validatePublicCompanyUrl,
   validatePublicJobApplyUrl,
 } from "./sanitize.js";
+import { buildCompanyEmployerKey } from "./employer-key.js";
 
 export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
 export const MAX_FETCH_BYTES = 2 * 1024 * 1024; // 2 MB per upstream file
@@ -290,7 +291,13 @@ function makeCompanyRecord(input: {
   const usRegion = inferUsRegion(locationHint, remoteFriendly);
   const techStack = dedupeSortedStrings(input.techStack ?? [], 20);
   const headcountEstimate = truncateSummary(input.headcountEstimate, 40);
-  const id = `comp_${slugify(siteCheck.domain, 40)}_${stableHash(siteCheck.domain, 8)}`;
+  const employerKey = buildCompanyEmployerKey({
+    domain: siteCheck.domain,
+    name,
+    careersUrl,
+    websiteUrl: siteCheck.url,
+  });
+  const id = `comp_${slugify(siteCheck.domain, 40)}_${stableHash(employerKey, 8)}`;
 
   const candidate: PublicCompanyRecord = {
     id,
@@ -597,6 +604,9 @@ function parseMarkdownLinksFromText(text: string): Array<{ label: string; url: s
   return out;
 }
 
+/** Headings whose bullets link to articles or sister lists, not employers. */
+const NON_COMPANY_HEADING_RE = /^#{1,6}\s*(?:also see|see also|discussion)\b/i;
+
 export function parseMarkdownTableOrList(
   content: string,
   source: SourceRegistryEntry,
@@ -771,8 +781,11 @@ export function parseMarkdownTableOrList(
 
   // 3) Parse Markdown bullet lists: "- [Company](https://...) - description"
   if (source.kind === "companies" || source.kind === "both") {
+    let inNonCompanySection = false;
     for (const line of lines) {
       if (companies.length >= maxRecords) break;
+      if (/^#{1,6}\s/.test(line)) inNonCompanySection = NON_COMPANY_HEADING_RE.test(line);
+      if (inNonCompanySection) continue;
       const match = line.match(/^\s*[-*]\s+\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)(?:\s*[-–—:|]\s*(.+))?$/);
       if (!match?.[1] || !match[2]) continue;
       const name = match[1].trim();
@@ -1701,6 +1714,12 @@ export async function gatherAllSources(
     if (!source.enabled) continue;
 
     try {
+      // A pinned SHA was license-audited when pinned; a source that follows its
+      // branch must be re-verified on every gather. Failure keeps published rows.
+      if (!source.pinnedSha && source.adapter !== "offradar_public_api") {
+        const check = await verifyGithubRepoLicense(source.repo, source.license, ctx);
+        if (!check.ok) throw new Error(`License re-verification failed: ${check.reason}`);
+      }
       const res = await gatherFromSource(source, { ...ctx, now: gatheredAt });
       snapshot.companies.push(...res.companies);
       snapshot.jobs.push(...res.jobs);

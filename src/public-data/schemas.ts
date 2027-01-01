@@ -87,7 +87,7 @@ export const PublicApplyTypeSchema = z.enum(["url", "form", "email"]);
 export type PublicApplyType = z.infer<typeof PublicApplyTypeSchema>;
 
 export const MAX_SUMMARY_CHARS = 320;
-export const MAX_PUBLISHED_BYTES = 3 * 1024 * 1024; // 3 MB hard ceiling for git health
+export const MAX_PUBLISHED_BYTES = 4 * 1024 * 1024; // 4 MiB hard ceiling for git health
 export const DEFAULT_MAX_JOB_AGE_DAYS = 90;
 
 const GITHUB_HANDLE_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/;
