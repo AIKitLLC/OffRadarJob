@@ -53,6 +53,9 @@ const NON_JOB_TITLE_PATTERNS: readonly RegExp[] = [
   /^(?:engineering culture|company culture|open roles|open positions|about us|careers|developers|engineering\d+)$/i,
   /^\d+\.\s+.*\brejection\b/i,
   /^why teams choose\b/i,
+  /^built for\b/i,
+  /^read thought leadership\b/i,
+  /\bis your (?:senior|ai|dedicated)\b/i,
   /\b(?:raises \$[\d.]+[mb]\b|announces (?:[a-z]+\s+){0,2}(?:series [a-z]|funding|partnership|acquisition))\b/i,
 ];
 
@@ -68,7 +71,27 @@ const CASE_STUDY_PATH_SEGMENTS = new Set([
   "case_study",
   "customer-stories",
   "customer-story",
+  "services",
 ]);
+
+const SCHEDULING_HOSTS = [
+  "calendly.com",
+  "cal.com",
+  "savvycal.com",
+  "meetings.hubspot.com",
+  "acuityscheduling.com",
+] as const;
+
+function isSchedulingTarget(applyTarget: string | null | undefined): boolean {
+  const raw = (applyTarget ?? "").trim();
+  if (!raw || !raw.includes("://")) return false;
+  try {
+    const host = new URL(raw).hostname.toLowerCase();
+    return SCHEDULING_HOSTS.some((blocked) => host === blocked || host.endsWith(`.${blocked}`));
+  } catch {
+    return false;
+  }
+}
 
 function isCaseStudyPath(applyTarget: string | null | undefined): boolean {
   const raw = (applyTarget ?? "").trim();
@@ -136,7 +159,9 @@ export function nonJobReason(input: NonJobInput): NonJobReason | null {
   if (title.endsWith("?") || title.endsWith("？")) return "question_title";
   if (nonJobPathSegment(input.applyTarget)) return "non_job_path";
   // Evaluate new title/case-study rules after non_job_path so frozen historical shadow-score baselines stay intact.
-  if (isNonJobTitle(title) || isCaseStudyPath(input.applyTarget)) return "non_job_title";
+  if (isNonJobTitle(title) || isCaseStudyPath(input.applyTarget) || isSchedulingTarget(input.applyTarget)) {
+    return "non_job_title";
+  }
   if (isGenericCompanyLabel(input.companyName) && !(input.companyDomain && input.companyDomain.trim())) {
     return "generic_company_name";
   }

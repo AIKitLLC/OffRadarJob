@@ -30,6 +30,10 @@ const GENERIC_ATS_SEGMENTS: ReadonlySet<string> = new Set([
   "job-board",
 ]);
 
+export function isSharedAtsHost(domain: string): boolean {
+  return SHARED_ATS_HOSTS.has(normalizeDomain(domain));
+}
+
 export function buildPostingEmployerKey(
   job: Pick<PublicJobRecord, "companyDomain" | "companyName" | "applyTarget">
 ): string {
