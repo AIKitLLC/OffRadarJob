@@ -661,7 +661,11 @@ export function parseMarkdownTableOrList(
         location: location || "United States",
         applyTarget: applyInfo.href,
         summary: ageOrDate ? `Listed in ${source.name} (${ageOrDate})` : `Listed in ${source.name}`,
-        employmentType: /intern/i.test(source.name) || /intern/i.test(title) ? "internship" : "full-time",
+        employmentType:
+          /\b(?:intern|interns|internship|co[- ]?op)\b/i.test(source.name) ||
+          /\b(?:intern|interns|internship|co[- ]?op)\b/i.test(title)
+            ? "internship"
+            : "full-time",
         source,
         sourceUrl,
         now,
@@ -1075,7 +1079,7 @@ export function parseJsonListings(
             ? item["employment_type"]
             : typeof item["track"] === "string"
               ? item["track"]
-              : /intern/i.test(String(item["title"]))
+              : /\b(?:intern|interns|internship|co[- ]?op)\b/i.test(String(item["title"]))
                 ? "internship"
                 : "full-time";
 
