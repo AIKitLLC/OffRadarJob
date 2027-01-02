@@ -302,8 +302,8 @@ export function inferIsTechRole(title: string): boolean {
     /\b(?:account executive|sales rep|sdr|bdr|recruiter|talent acquisition|customer support|customer success|copywriter|content writer|marketing manager|growth marketer|bookkeeper|accountant|legal counsel|paralegal|office manager|executive assistant)\b/;
   const techRe =
     /\b(?:engineers?|engineering|developers?|programmer|software|devops|devsecops|secops|appsec|infosec|cybersecurity|cyber|security|sre|site reliability|architects?|data|ml\b|ai\b|machine learning|deep learning|applied science|robotics|qa\b|quality assurance|sdet|test|designer|ux\b|ui\b|product manager|technical|analyst|ios|android|mobile|frontend|front[- ]?end|backend|back[- ]?end|fullstack|full[- ]?stack|systems|cloud|infrastructure|firmware|embedded|scientist)\b/;
-  if (techRe.test(lower)) return true;
   if (nonTechRe.test(lower)) return false;
+  if (techRe.test(lower)) return true;
   return false;
 }
 

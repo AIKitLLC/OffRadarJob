@@ -53,8 +53,17 @@ const NON_JOB_TITLE_PATTERNS: readonly RegExp[] = [
   /^(?:engineering culture|company culture|open roles|open positions|about us|careers|developers|engineering\d+)$/i,
   /^\d+\.\s+.*\brejection\b/i,
   /^why teams choose\b/i,
+  /^why the best\b/i,
   /^built for\b/i,
+  /^built on\b/i,
   /^read thought leadership\b/i,
+  /^hire (?:remote|dedicated|top)\s+(?:developers?|engineers?)\b/i,
+  /^loved by developers\b/i,
+  /^frequently asked questions\b/i,
+  /^\[[a-z0-9 _-]+\]$/i,
+  /^we['\u2019]re a team of\b/i,
+  /^assessment process for\b/i,
+  /\bsaves \d+\+?\s*hours\b/i,
   /\bis your (?:senior|ai|dedicated)\b/i,
   /\b(?:raises \$[\d.]+[mb]\b|announces (?:[a-z]+\s+){0,2}(?:series [a-z]|funding|partnership|acquisition))\b/i,
 ];
@@ -71,6 +80,8 @@ const CASE_STUDY_PATH_SEGMENTS = new Set([
   "case_study",
   "customer-stories",
   "customer-story",
+  "customers",
+  "author",
   "services",
 ]);
 
