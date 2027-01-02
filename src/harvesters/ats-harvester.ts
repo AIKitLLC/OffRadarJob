@@ -304,12 +304,12 @@ function stripHtmlToSummary(raw: string | null | undefined, maxLen = SUMMARY_MAX
     .trim();
 }
 
-function normalizeAtsEmploymentType(
+export function normalizeAtsEmploymentType(
   raw: string | null | undefined,
   seniority: SeniorityLevel
 ): EmploymentType {
-  const s = (raw ?? "").toLowerCase().trim();
-  if (/\b(?:intern|interns|internship|werkstudent|co-op)\b/.test(s) || s.includes("intern")) {
+  const s = (raw ?? "").toLowerCase().trim().replace(/_/g, "-");
+  if (/\b(?:intern|interns|internship|werkstudent|co-op)\b/.test(s)) {
     return "internship";
   }
   if (s.includes("part")) return "part-time";
@@ -910,13 +910,13 @@ export class AtsHarvester {
       const skills = this.detectSkills(`${title} ${desc}`);
       const seniority = inferSeniority(title);
       const techCategory = inferTechCategory(title, skills);
-      const commitment = String(j.categories?.commitment ?? "").toLowerCase();
+      const commitment = String(j.categories?.commitment ?? "").toLowerCase().replace(/_/g, "-");
       const employmentType: EmploymentType =
         commitment.includes("contract") || commitment.includes("freelance")
           ? "contract"
           : commitment.includes("part")
             ? "part-time"
-            : commitment.includes("intern") || seniority === "intern"
+            : /\b(?:intern|interns|internship|werkstudent|co-op)\b/.test(commitment) || seniority === "intern"
               ? "internship"
               : "full-time";
 

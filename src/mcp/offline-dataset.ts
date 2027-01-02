@@ -106,7 +106,7 @@ function normalizeEmploymentType(raw: unknown): EmploymentType {
     if (isValidEmploymentType(lower)) return lower;
     if (lower.includes("part")) return "part-time";
     if (lower.includes("contract") || lower.includes("freelance")) return "contract";
-    if (lower.includes("intern")) return "internship";
+    if (/\b(?:intern|interns|internship|werkstudent|co-op)\b/.test(lower)) return "internship";
     if (lower.includes("full")) return "full-time";
   }
   return "full-time";

@@ -230,8 +230,8 @@ function normalizeId(raw: string): string {
 function mapEmploymentType(
   raw: string | null | undefined
 ): PublicJobRecord["employmentType"] {
-  const s = (raw ?? "").toLowerCase();
-  if (s.includes("intern")) return "internship";
+  const s = (raw ?? "").toLowerCase().replace(/_/g, "-");
+  if (/\b(?:intern|interns|internship|werkstudent|co-op)\b/.test(s)) return "internship";
   if (s.includes("contract") || s.includes("freelance")) return "contract";
   if (s.includes("part")) return "part-time";
   if (s.includes("full") || s.includes("permanent") || !s) return "full-time";
