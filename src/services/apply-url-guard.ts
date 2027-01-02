@@ -18,7 +18,21 @@ export interface StaticValidation {
     | "error_param"
     | "generic_careers_page"
     | "blocked_host"
-    | "email_protection";
+    | "email_protection"
+    | "scheduling_link";
+}
+
+const SCHEDULING_LINK_HOSTS = [
+  "calendly.com",
+  "cal.com",
+  "savvycal.com",
+  "meetings.hubspot.com",
+  "acuityscheduling.com",
+] as const;
+
+export function isSchedulingLinkHost(hostname: string): boolean {
+  const host = normalizedHost(hostname);
+  return SCHEDULING_LINK_HOSTS.some((blocked) => host === blocked || host.endsWith(`.${blocked}`));
 }
 
 const GENERIC_PATH_RE =
@@ -149,6 +163,9 @@ export function validateApplyUrl(raw: string): StaticValidation {
   const host = url.hostname.toLowerCase();
   if (host === "linkedin.com" || host.endsWith(".linkedin.com") || host === "lnkd.in") {
     return { ok: false, reason: "linkedin" };
+  }
+  if (isSchedulingLinkHost(host)) {
+    return { ok: false, reason: "scheduling_link" };
   }
   if ((url.searchParams.get("error") ?? "").toLowerCase() === "true") return { ok: false, reason: "error_param" };
   if (GENERIC_PATH_RE.test(url.pathname) && !hasJobIdentifierQuery(url)) {

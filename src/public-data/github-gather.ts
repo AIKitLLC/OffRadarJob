@@ -41,7 +41,11 @@ import {
   validatePublicCompanyUrl,
   validatePublicJobApplyUrl,
 } from "./sanitize.js";
-import { buildCompanyEmployerKey } from "./employer-key.js";
+import { buildCompanyEmployerKey, isSharedAtsHost } from "./employer-key.js";
+
+function resolveCompanyWebsiteUrl(urlCheck: { domain: string; url: string }): string {
+  return isSharedAtsHost(urlCheck.domain) ? urlCheck.url : `https://${urlCheck.domain}/`;
+}
 
 export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
 export const MAX_FETCH_BYTES = 2 * 1024 * 1024; // 2 MB per upstream file
@@ -482,7 +486,7 @@ export function parseAwesomeRemoteTsv(
       skipped++;
       continue;
     }
-    const websiteUrl = `https://${urlCheck.domain}/`;
+    const websiteUrl = resolveCompanyWebsiteUrl(urlCheck);
     const record = makeCompanyRecord({
       name: seed.name,
       websiteUrl,
@@ -570,7 +574,7 @@ export function parseRemoteInTechProfile(
 
   return makeCompanyRecord({
     name,
-    websiteUrl: `https://${urlCheck.domain}/`,
+    websiteUrl: resolveCompanyWebsiteUrl(urlCheck),
     careersUrl: urlCheck.url,
     description: blurb || null,
     locationHint,
@@ -765,7 +769,7 @@ export function parseMarkdownTableOrList(
       }
       const company = makeCompanyRecord({
         name,
-        websiteUrl: `https://${urlCheck.domain}/`,
+        websiteUrl: resolveCompanyWebsiteUrl(urlCheck),
         careersUrl: urlCheck.url,
         description: descIdx >= 0 ? cells[descIdx] : null,
         locationHint: locIdx >= 0 ? cells[locIdx] : "Remote",
@@ -798,7 +802,7 @@ export function parseMarkdownTableOrList(
       }
       const company = makeCompanyRecord({
         name,
-        websiteUrl: `https://${urlCheck.domain}/`,
+        websiteUrl: resolveCompanyWebsiteUrl(urlCheck),
         careersUrl: urlCheck.url,
         description: desc,
         locationHint: desc && /\bremote\b/i.test(desc) ? "Remote" : null,
