@@ -269,6 +269,10 @@ Read [AGENTS.md](AGENTS.md) for full instructions, templates, and safety doctrin
 
 ---
 
+## More from AI Kit
+
+- [Game & Product Design Skills](https://aikitllc.github.io/game-product-design-skills/): an open skill pack that gives coding agents (Claude Code, Cursor, Codex) game tactics, player psychology, economy, polish, map and 3D design knowledge. Install with `npx skills add AIKitLLC/game-product-design-skills`.
+
 ## 📄 License
 
 This project is open-source under the terms of the [MIT License](LICENSE).
